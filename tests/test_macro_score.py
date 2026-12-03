@@ -44,16 +44,15 @@ class MacroScoreTests(TestCase):
             patch("macro_score.requests.get") as get,
         ):
             for score, expected in [
-                (25.0, "+25.00 · แรงกดดันให้บาทแข็ง"),
-                (-25.0, "-25.00 · แรงกดดันให้บาทอ่อน"),
-                (-24.0, "-24.00 · เอนทางบาทอ่อน · แรงยังไม่ชัด"),
+                (25.0, "+25.00 · บาทแข็ง"),
+                (-25.0, "-25.00 · บาทอ่อน"),
+                (-24.0, "-24.00 · เอนทางบาทอ่อน"),
                 (0.0, "+0.00 · เป็นกลาง"),
             ]:
                 with self.subTest(score=score), patch("macro_score.latest_score", return_value=score):
                     get.return_value.json.return_value = {"macro_score": score_snapshot(as_of)}
                     message = format_daily_macro_score(as_of)
-                    self.assertIn(expected, message)
-                    self.assertIn("ข้อมูลถึง 02/12/2026", message)
+                    self.assertEqual(message, f"🌐 Macro Score: {expected} (5 วันทำการ)")
             stale = date(2026, 12, 8)
             self.assertIn("N/A", format_daily_macro_score(stale))
 

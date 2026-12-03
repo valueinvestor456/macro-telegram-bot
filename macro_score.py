@@ -85,7 +85,7 @@ def score_snapshot(as_of: date) -> dict:
 
 
 def format_daily_macro_score(as_of: date) -> str:
-    label = "🌐 Macro Score (−100 ถึง +100)"
+    label = "🌐 Macro Score"
     try:
         response = requests.get(SCORE_URL, timeout=(3, 5))
         response.raise_for_status()
@@ -93,12 +93,15 @@ def format_daily_macro_score(as_of: date) -> str:
         score = report["score"]
         close_date = date.fromisoformat(report["data_through"])
         published = date.fromisoformat(report["as_of"])
-        direction = report["direction"]
         if (report["schema"] != 1 or type(score) not in (int, float) or not -100 <= score <= 100
-                or not isinstance(direction, str) or not direction
                 or not 0 <= (as_of - published).days <= 5 or not 1 <= (as_of - close_date).days <= 5
                 or close_date >= published):
             raise ValueError("Invalid or stale Macro Score")
     except (requests.RequestException, KeyError, TypeError, ValueError):
-        return f"{label}: N/A · รอข้อมูลรายวันที่ครบและเป็นปัจจุบัน"
-    return f"{label}: {score:+.2f} · {direction} · แนวโน้ม 5 วันทำการ | ข้อมูลถึง {close_date:%d/%m/%Y}"
+        return f"{label}: N/A · รอข้อมูลรายวัน"
+    direction = "บาทแข็ง" if score > 0 else "บาทอ่อน"
+    if score == 0:
+        direction = "เป็นกลาง"
+    elif abs(score) < THRESHOLD:
+        direction = f"เอนทาง{direction}"
+    return f"{label}: {score:+.2f} · {direction} (5 วันทำการ)"

@@ -641,13 +641,11 @@ def format_macro_validation(reading: dict | None) -> str:
             if group["n"]:
                 net = group["net"]
                 status = "WAIT" if net <= 0 else "บัญชีจำลอง"
-                return (f"📏 ผลทดสอบ Spot 15 นาที · แท่งปิดเข้าเงื่อนไข {side} · {net:+.2f} tick/ครั้ง · {status}\n"
-                        f"Spot 15 นาที · {group['n']} ครั้ง ถึง {history['to']} · ต้นทุนสมมติ 1 tick ไปกลับ")
-            return f"📏 ผลทดสอบ Spot 15 นาที · WAIT · รอตัวอย่างฝั่ง {side}"
-        summary = report["summary"].removeprefix("Macro Score · ")
-        return f"📏 Spot 15 นาที · WAIT · ยังไม่พบชุดสัญญาณที่ยืนยันจากแท่งปิด\n{summary} · ภาพรวมถึง {history['to']}"
+                return f"📏 Spot 15m · {side} · {status} · สุทธิ {net:+.2f} tick/ครั้ง ({group['n']} ครั้ง)"
+            return f"📏 Spot 15m · WAIT · รอตัวอย่างฝั่ง {side}"
+        return "📏 Spot 15m · WAIT · รอแท่งปิดยืนยัน"
     except (requests.RequestException, KeyError, TypeError, ValueError):
-        return "📏 Spot 15 นาที · WAIT · รอผลทดสอบ Spot 15 นาทีที่อัปเดต"
+        return "📏 Spot 15m · WAIT · รอผลทดสอบ"
 
 
 # ---------------------------------------------------------------------------
@@ -669,7 +667,7 @@ def format_message(d: dict, market: dict | None) -> str:
 
     lines = [
         f"📊 Macro Summary — {now} (TH)",
-        "",
+        format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
         *format_thb_score(score),
     ]
@@ -709,13 +707,10 @@ def format_message(d: dict, market: dict | None) -> str:
         lines.append("USDH27 (Real/Fair): N/A ⚠️ / N/A ⚠️")
 
     lines.append(format_trend_line(market))
-    if market is None:
-        lines.append("⚠️ Fair และ EMA รอชุดข้อมูลอัตราดอกเบี้ยและแนวโน้มที่อัปเดตแล้ว")
     lines += [
         _line("DXY", d.get("DXY"), "💵 DXY"),
-        _line("GOLD", d.get("GOLD"), "🥇 Gold Futures (GC=F)"),
-        _line("US10Y", d.get("US10Y"), "🇺🇸 US10Y"),
-        _line("TH10Y", d.get("TH10Y"), "🇹🇭 TH10Y"),
+        _line("GOLD", d.get("GOLD"), "🥇 Gold (GC=F)"),
+        _line("US10Y", d.get("US10Y"), "🇺🇸 US10Y") + " · " + _line("TH10Y", d.get("TH10Y"), "🇹🇭 TH10Y"),
         _line("BDI", d.get("BDI"), "🚢 BDI"),
         _line("USOIL", d.get("USOIL"), "🛢️ US Oil"),
     ]
@@ -724,7 +719,6 @@ def format_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
-    lines.append(format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()))
     lines.append(format_macro_validation(score))
 
     catalyst = format_catalyst_line(fetch_calendar())
@@ -906,7 +900,7 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
 
     lines = [
         f"📊 Macro Summary (USDZ26) — {now} (TH)",
-        "",
+        format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
         *format_thb_score(score),
     ]
@@ -944,7 +938,6 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
-    lines.append(format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()))
     lines.append(format_macro_validation(score))
 
     catalyst = format_catalyst_line(fetch_calendar())

@@ -41,8 +41,8 @@ class ValidationTests(TestCase):
         response = Mock()
         response.json.return_value = {"macro_validation": report}
         with patch.object(main.requests, "get", return_value=response):
-            self.assertIn("-1.09 tick/ครั้ง · WAIT", main.format_macro_validation({"setup": "LONG"}))
-            self.assertIn("+0.90 tick/ครั้ง · บัญชีจำลอง", main.format_macro_validation({"setup": "SHORT"}))
-            self.assertIn("overall", main.format_macro_validation(None))
+            self.assertIn("LONG · WAIT · สุทธิ -1.09 tick/ครั้ง (64 ครั้ง)", main.format_macro_validation({"setup": "LONG"}))
+            self.assertIn("SHORT · บัญชีจำลอง · สุทธิ +0.90 tick/ครั้ง (60 ครั้ง)", main.format_macro_validation({"setup": "SHORT"}))
+            self.assertIn("WAIT · รอแท่งปิดยืนยัน", main.format_macro_validation(None))
             report["as_of"] = str(today - timedelta(days=6))
             self.assertIn("รอผลทดสอบ", main.format_macro_validation({"setup": "LONG"}))
