@@ -1,1 +1,150 @@
-{"published_at": "2026-12-03T00:45:56.966931+00:00", "stories": [{"title": "ราคาทองคำทรงตัว หลังข้อมูลจ้างงานสหรัฐฯ อ่อนแอกว่าคาด", "summary": "ราคาทองคำยังคงรักษาช่วงบวกไว้ได้ ตาม Bloomberg Markets: ข้อมูลการจ้างงานสหรัฐฯ ที่อ่อนแอกว่าคาดช่วยลดความกังวลเกี่ยวกับการขึ้นอัตราดอกเบี้ยของธนาคารกลางสหรัฐฯ", "source": "Bloomberg Markets", "url": "https://www.bloomberg.com/news/articles/2026-12-03/gold-holds-gain-after-soft-us-jobs-data-eases-downward-pressure", "direction": "neutral", "reason": "หากข้อมูลจ้างงานอ่อนแออาจกดดันดอลลาร์และหนุนเงินบาท แต่แรงหนุนอาจจำกัดหากตลาดรอข้อมูลจ้างงานชุดสำคัญในสัปดาห์นี้", "weight": 3, "vote": 0, "asset_effects": ["หนุนทองคำ"]}, {"title": "RBC ชี้ธนาคารกลางแคนาดาขึ้นดอกเบี้ยเกินความจำเป็น", "summary": "Eric Lascelles จาก RBC Global Asset Management ระบุว่าธนาคารกลางแคนาดากำลังขึ้นอัตราดอกเบี้ยมากเกินความจำเป็น ตาม Bloomberg Markets: มีสัญญาณความอ่อนแอในเศรษฐกิจที่กำลังเผชิญกับภาษีนำเข้าจากสหรัฐฯ", "source": "Bloomberg Markets", "url": "https://www.bloomberg.com/news/articles/2026-12-03/bank-of-canada-too-hawkish-as-tariffs-hit-rbc-s-lascelles-says", "direction": "neutral", "reason": "เป็นประเด็นเฉพาะของเศรษฐกิจแคนาดาและนโยบายการเงินของธนาคารกลางแคนาดา ซึ่งไม่มีกลไกส่งผ่านโดยตรงต่อเงินบาท", "weight": 3, "vote": 0, "asset_effects": []}, {"title": "RBC เตือนดอกเบี้ยแคนาดาอาจสูงเกินไป", "summary": "Eric Lascelles จาก RBC Wealth Management ระบุว่าอัตราดอกเบี้ยอาจสูงเกินความจำเป็น", "source": "Bloomberg Markets", "url": "https://www.bloomberg.com/news/videos/2026-12-02/rates-may-be-higher-than-needed-says-rbc-s-lascelles-video", "direction": "neutral", "reason": "เป็นความเห็นเชิงนโยบายของแคนาดา ไม่ส่งผลกระทบโดยตรงต่อทิศทางเงินบาท", "weight": 3, "vote": 0, "asset_effects": []}, {"title": "เจ้าของบ้านออสเตรเลียรับผลกระทบดอกเบี้ยขาขึ้นรวดเร็ว", "summary": "เจ้าของบ้านในออสเตรเลียได้รับผลกระทบจากการขึ้นอัตราดอกเบี้ยอย่างรวดเร็วและโดยตรง ตาม Bloomberg Markets: ออสเตรเลียไม่มีสินเชื่อบ้านแบบอัตราดอกเบี้ยคงที่ 30 ปีเหมือนในสหรัฐฯ", "source": "Bloomberg Markets", "url": "https://www.bloomberg.com/news/articles/2026-12-02/why-australia-doesn-t-have-us-style-30-year-fixed-rate-mortgages", "direction": "neutral", "reason": "เป็นโครงสร้างสินเชื่อภายในของออสเตรเลีย ไม่ส่งผลกระทบต่อกระแสเงินทุนหรือค่าเงินบาทโดยตรง", "weight": 3, "vote": 0, "asset_effects": []}], "weaker": 0, "stronger": 0, "net": 0, "calendar": {"date": "2026-12-03", "events": [{"time": "16:00", "currency": "EUR", "title": "ประธาน ECB แถลงการณ์", "impact": "Medium", "forecast": "—", "previous": "—", "effect": "อาจส่งผลต่อความเชื่อมั่นและทิศทางนโยบายการเงินของยูโรโซน"}, {"time": "22:00", "currency": "USD", "title": "ดัชนีภาคบริการ ISM สหรัฐฯ", "impact": "Medium", "forecast": "54.6", "previous": "54.5", "effect": "เป็นตัวบ่งชี้สำคัญของกิจกรรมทางเศรษฐกิจในภาคบริการของสหรัฐฯ"}]}}
+{
+  "published_at": "2026-12-03T00:53:43.171Z",
+  "stories": [
+    {
+      "title": "1️⃣ การจ้างงานภาคเอกชนสหรัฐฯ (ADP พ.ย.) เพิ่ม 76,000 ตำแหน่ง ต่ำกว่าคาด 80,000 ตำแหน่ง",
+      "summary": "ADP รายงานการจ้างงานภาคเอกชนเดือนพฤศจิกายนเพิ่ม 76,000 ตำแหน่ง สูงกว่าตุลาคมที่ปรับแก้เป็น 67,000 ตำแหน่ง แต่ต่ำกว่าผลสำรวจของ Reuters ที่ 80,000 ตำแหน่ง ตัวเลขต่ำกว่าคาดอาจลดแรงหนุนดอลลาร์และช่วยพยุงทองในระยะสั้น",
+      "source": "ADP",
+      "url": "https://mediacenter.adp.com/2026-12-02-ADP-National-Employment-Report-Private-Sector-Employment-Increased-by-76%2C000-Jobs-in-November",
+      "direction": "strengthen",
+      "reason": "หากตลาดลดคาดการณ์ดอกเบี้ย Fed ดอลลาร์อาจอ่อนและช่วยหนุนบาท",
+      "weight": 5,
+      "vote": -5,
+      "asset_effects": [
+        "กดดันดอลลาร์",
+        "หนุนทองคำ"
+      ],
+      "hashtags": "#กดดันดอลลาร์ (ช่วงสั้น) #หนุนทอง"
+    },
+    {
+      "title": "2️⃣ ทองคำ Spot ฟื้นหลัง ADP ต่ำกว่าคาด ก่อนย่อลงมาแถว $3,645.69/ออนซ์",
+      "summary": "Westpac รายงานราคาทองคำที่ $3,663.38/ออนซ์ เพิ่มขึ้น 1.6% จากวันทำการก่อนตามรอบข้อมูลของธนาคาร ส่วน TradingView บนแดชบอร์ด ณ 07:53 น. เวลาไทยแสดง $3,645.69/ออนซ์ (-0.40% ตามฐานของฟีด) ข้อมูลแรงงานที่ต่ำกว่าคาดช่วยหนุนแรงซื้อช่วงแรก ขณะที่ดอลลาร์และยีลด์ยังอยู่ในระดับสูง",
+      "source": "Westpac Morning Report",
+      "url": "https://library.westpaciq.com.au/content/dam/public/westpaciq/secure/economics/documents/aus/2026/12/WBC_MorningReport3Dec2026.pdf#page=1",
+      "direction": "mixed",
+      "reason": "ทองฟื้นอาจช่วยหนุนบาทหากมีแรงขายทองและแปลงรายรับดอลลาร์กลับเป็นบาท",
+      "weight": 4,
+      "vote": 0,
+      "asset_effects": [
+        "หนุนทองคำ"
+      ],
+      "hashtags": "#หนุนทอง #กดดันดอลลาร์ (จากข้อมูลแรงงานต่ำกว่าคาด)"
+    },
+    {
+      "title": "3️⃣ DXY อยู่ที่ 104.85 จุด ขณะที่ US10Y Yield ยังอยู่เหนือ 5%",
+      "summary": "ตลาดนิวยอร์กวันที่ 2 ธันวาคมเห็นยีลด์ 10 ปีขึ้นเป็น 5.08% จาก 5.06% ตามรายงาน AP ขณะที่ฟีด TradingView บนแดชบอร์ดเมื่อ 07:53 น. เวลาไทยแสดง DXY 104.85 จุด และ US10Y 5.052% ยีลด์ที่ยังสูงช่วยประคองดอลลาร์ก่อนตัวเลขเศรษฐกิจคืนนี้",
+      "source": "AP News",
+      "url": "https://apnews.com/article/stocks-markets-ai-earnings-oil-1a64d4af96f4dba9240cffb351b6af8c",
+      "direction": "weaken",
+      "reason": "ยีลด์สหรัฐฯ สูงอาจช่วยพยุงดอลลาร์และเพิ่มแรงกดดันต่อเงินบาท",
+      "weight": 4,
+      "vote": 4,
+      "asset_effects": [
+        "หนุนดอลลาร์"
+      ],
+      "hashtags": "#หนุนดอลลาร์ #กดดันบาท"
+    },
+    {
+      "title": "4️⃣ ค่าเงินบาท (USD/THB) เคลื่อนไหวที่ 34.03 บาท/ดอลลาร์ในช่วงเช้า",
+      "summary": "TradingView บนแดชบอร์ด ณ 07:53 น. เวลาไทยแสดง USD/THB ที่ 34.03 บาท/ดอลลาร์ ส่วนอัตราอ้างอิงล่าสุดของ ธปท. วันที่ 2 ธันวาคมอยู่ที่ 33.9910 จาก 33.8800 วันก่อนหน้า ดอลลาร์ที่แข็งและยีลด์สหรัฐฯ สูงเป็นปัจจัยที่อาจเพิ่มแรงกดดันต่อบาท",
+      "source": "ธนาคารแห่งประเทศไทย",
+      "url": "https://app.bot.or.th/BTWS_STAT/statistics/BOTWEBSTAT.aspx?language=ENG&reportID=123",
+      "direction": "weaken",
+      "reason": "ค่า USD/THB ที่สูงขึ้นสะท้อนเงินบาทอ่อนค่าเมื่อเทียบกับดอลลาร์",
+      "weight": 4,
+      "vote": 4,
+      "asset_effects": [
+        "หนุนดอลลาร์"
+      ],
+      "hashtags": "#กดดันบาท #หนุนดอลลาร์"
+    },
+    {
+      "title": "5️⃣ วอลล์สตรีทปิดผสม Dow บวก 0.63% ขณะที่ Nasdaq ลด 0.45%",
+      "summary": "ตลาดหุ้นสหรัฐฯ ปิดวันที่ 2 ธันวาคมด้วย Dow Jones ที่ 51,257.32 จุด (+0.63%) S&P 500 ที่ 7,401.26 จุด (-0.04%) และ Nasdaq Composite ที่ 24,689.01 จุด (-0.45%) แรงขาย Nvidia กดดันดัชนีที่มีน้ำหนักหุ้นเทคโนโลยีสูง แม้หุ้นส่วนใหญ่ใน S&P 500 ปรับขึ้น",
+      "source": "AP News",
+      "url": "https://apnews.com/article/stocks-markets-ai-earnings-oil-1a64d4af96f4dba9240cffb351b6af8c",
+      "direction": "mixed",
+      "reason": "ดัชนีที่เคลื่อนไหวคนละทิศให้สัญญาณความต้องการรับความเสี่ยงที่ผสมกัน",
+      "weight": 3,
+      "vote": 0,
+      "asset_effects": [],
+      "hashtags": "#ตลาดหุ้นสหรัฐ"
+    }
+  ],
+  "weaker": 8,
+  "stronger": 5,
+  "net": 3,
+  "calendar": {
+    "date": "2026-12-03",
+    "events": [
+      {
+        "time": "16:30",
+        "currency": "GBP",
+        "title": "UK Final Services PMI (ดัชนีภาคบริการอังกฤษ พ.ย.)",
+        "impact": "Low",
+        "forecast": "52.0",
+        "previous": "52.0",
+        "effect": "อาจหนุนปอนด์และกดดัน DXY ผ่านค่าเงินคู่เทียบ"
+      },
+      {
+        "time": "17:30",
+        "currency": "USD",
+        "title": "Challenger Job Cuts y/y (การประกาศลดพนักงานสหรัฐฯ พ.ย.)",
+        "impact": "Low",
+        "forecast": "—",
+        "previous": "-71.3%",
+        "effect": "หากการประกาศลดพนักงานเร่งขึ้น อาจ #กดดันดอลลาร์ #หนุนทอง"
+      },
+      {
+        "time": "20:30",
+        "currency": "USD",
+        "title": "Unemployment Claims (ผู้ขอรับสวัสดิการว่างงานรายสัปดาห์)",
+        "impact": "Low",
+        "forecast": "192K",
+        "previous": "189K",
+        "effect": "ยอดผู้ยื่นสูงกว่าคาดอาจ #กดดันดอลลาร์ #หนุนทอง"
+      },
+      {
+        "time": "21:45",
+        "currency": "USD",
+        "title": "US Final Services PMI (ดัชนีภาคบริการ S&P Global พ.ย.)",
+        "impact": "Low",
+        "forecast": "54.7",
+        "previous": "54.7",
+        "effect": "กิจกรรมบริการแข็งกว่าคาดอาจหนุนดอลลาร์"
+      },
+      {
+        "time": "22:00",
+        "currency": "USD",
+        "title": "ISM Services PMI (ดัชนีภาคบริการ ISM พ.ย.)",
+        "impact": "Medium",
+        "forecast": "54.6",
+        "previous": "54.5",
+        "effect": "อาจหนุนดอลลาร์และยีลด์ พร้อมกดดันทองคำ"
+      },
+      {
+        "time": "22:00",
+        "currency": "USD",
+        "title": "Factory Orders m/m (ยอดสั่งซื้อภาคโรงงาน ต.ค.)",
+        "impact": "Low",
+        "forecast": "0.4%",
+        "previous": "1.8%",
+        "effect": "คำสั่งซื้อแข็งกว่าคาดอาจหนุนดอลลาร์"
+      }
+    ]
+  },
+  "bulletin": {
+    "title": "BREAKING NEWS & ECONOMIC UPDATE ♨️",
+    "date": "ประจำเช้าวันพฤหัสบดีที่ 3 ธันวาคม 2569",
+    "newsHeading": "🚨 สรุปข่าวเด่นเศรษฐกิจ & ถ้อยแถลงสำคัญในรอบวันที่ผ่านมา (Forex Factory / CNBC / Bloomberg)",
+    "calendarHeading": "🗓️ ตารางประกาศตัวเลขเศรษฐกิจสำคัญวันนี้ (3 ธ.ค. 2569)",
+    "calendarRange": "dec2.2026-dec4.2026",
+    "outlookHeading": "💡 ภาพรวมผลกระทบต่อสินทรัพย์เช้านี้",
+    "outlook": [
+      "ดอลลาร์สหรัฐ (USD Index): DXY อยู่ที่ 104.85 จุด และ US10Y อยู่ที่ 5.052% ณ 07:53 น. เวลาไทย คืนนี้จับตา Unemployment Claims เวลา 20:30 น. และ ISM Services PMI เวลา 22:00 น. หาก ISM สูงกว่า 54.6 ดอลลาร์และยีลด์อาจปรับขึ้น ส่วนรายงานการจ้างงานนอกภาคเกษตรมีกำหนดวันศุกร์ที่ 4 ธันวาคม เวลา 20:30 น. เวลาไทย",
+      "ราคาทองคำ (Gold Spot): ทองคำฟื้นหลังตัวเลข ADP ต่ำกว่าคาด ก่อนย่อลงมาอยู่ที่ $3,645.69/ออนซ์ในฟีดเช้า หากกิจกรรมภาคบริการแข็งกว่าคาด ดอลลาร์และยีลด์ที่ขยับขึ้นอาจกดดันทองคำอีกครั้ง",
+      "ค่าเงินบาท (USD/THB): ฟีดเช้าอยู่ที่ 34.03 บาท/ดอลลาร์ การเคลื่อนไหวของ DXY และยีลด์หลังตัวเลขคืนนี้อาจกำหนดแรงกดดันต่อบาท ส่วนแรงขายดอลลาร์จากธุรกรรมทองคำอาจช่วยพยุงบาทได้หากเกิดขึ้น"
+    ],
+    "marketUrl": "https://usd.deepsleep456.com/api/market-context"
+  }
+}
