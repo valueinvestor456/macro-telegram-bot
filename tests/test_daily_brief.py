@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import daily_brief as brief
 
@@ -147,7 +147,54 @@ class DailyBriefTests(unittest.TestCase):
         policy = self.item("Fed signals interest rates will stay high", published="2026-11-16T20:00:00Z")
         result = brief.summarize([*corporate, policy], datetime.now(timezone.utc))
         self.assertEqual(result[0]["title"], policy["title"])
-        self.assertEqual(len(result), 6)
+        self.assertEqual(len(result), 1)
+
+    def test_duplicate_interview_does_not_displace_us_growth_and_gold_news(self):
+        def article(title, slug, description="", source="Bloomberg Markets"):
+            return dict(self.item(title, description, source=source), url=f"https://example.com/{slug}")
+
+        canada = article("Bank of Canada Too Hawkish as Tariffs Hit", "article",
+                         "Eric Lascelles says Canadian interest rates are too high.")
+        interview = article("Rates May Be Higher Than Needed", "video",
+                            "Eric Lascelles discusses Canadian interest rates.")
+        gold = article("Gold Holds Gain After Soft US Jobs Data", "gold")
+        jobs = article("ADP National Employment Report: Private-Sector Employment Increased", "jobs", source="ADP")
+        jobs_coverage = article("US Companies Added 76,000 Jobs in November, ADP Data Show", "coverage")
+        target = article("Citigroup Says S&P 500 to Climb 12% by End of Next Year to 8,300", "target")
+        ranked = brief.summarize([canada, interview, gold, jobs, jobs_coverage, target], datetime.now(timezone.utc))
+        self.assertEqual([item["url"] for item in ranked], [jobs["url"], gold["url"]])
+        self.assertEqual(len(brief.summarize([canada, interview], datetime.now(timezone.utc))), 1)
+
+    def test_us_calendar_keeps_key_low_impact_releases_with_thai_times(self):
+        today = datetime(2026, 12, 3, 0, tzinfo=timezone.utc)
+        source = [
+            {"title": "Unemployment Claims", "country": "USD", "date": "2026-12-03T08:30:00-05:00",
+             "impact": "Low", "forecast": "192K", "previous": "189K"},
+            {"title": "ISM Services PMI", "country": "USD", "date": "2026-12-03T10:00:00-05:00",
+             "impact": "Medium", "forecast": "54.6", "previous": "54.5"},
+            {"title": "Natural Gas Storage", "country": "USD", "date": "2026-12-03T10:30:00-05:00", "impact": "Low"},
+        ]
+        with patch.object(brief.requests, "get", return_value=Mock(**{"json.return_value": source})):
+            events = brief.fetch_calendar(today)
+        self.assertEqual([event["time"] for event in events], ["20:30", "22:00"])
+        self.assertEqual(brief.upcoming_us_event(events, today)["title"], "ISM Services PMI")
+        self.assertIn("🟡ต่ำ | 192K | 189K", brief.calendar_table(events))
+
+    def test_market_and_two_scenarios_are_visible_with_core_calendar(self):
+        now = datetime(2026, 12, 3, 0, tzinfo=timezone.utc)
+        market = {"checked_th": "03/12 07:00", "quotes": {
+            symbol: {"value": value, "change_pct": None} for symbol, value in
+            {"DXY": 104.85, "GOLD": 3645.69, "US10Y": 5.052, "USDTHB": 34.03}.items()
+        }, "us_close": {"Nasdaq": {"date": "2026-12-02", "change_pct": -0.45}}}
+        focus = {"title": "ISM Services PMI", "currency": "USD", "time": "22:00", "impact": "Medium",
+                 "forecast": "54.6", "previous": "54.5"}
+        watch = {"above_th": "ยีลด์อาจขึ้น ดอลลาร์แข็งและกดดันทองกับบาท",
+                 "below_th": "ยีลด์อาจลง หนุนทองและเปิดทางให้บาทแข็ง"}
+        text, _ = brief.render_brief([], [dict(focus)], self.outlook(["#กดดันเงินบาท", "#หนุนทองคำ", "#กดดันดอลลาร์"]),
+                                     now, market, focus, watch)
+        for fragment in ("DXY 104.85", "Spot Gold 3,645.69", "US10Y 5.052%", "USD/THB 34.03", "Nasdaq -0.45%",
+                         "22:00 น.", "54.6", "สูงกว่าคาด", "ต่ำกว่าคาด", "#กดดันบาท", "#หนุนทอง", "#กดดันดอลลาร์"):
+            self.assertIn(fragment, text)
 
     def japan_source(self):
         return self.item("Japan postpones floating-rate JGB launch",
@@ -298,13 +345,14 @@ class DailyBriefTests(unittest.TestCase):
             patch.dict("os.environ", {"DAILY_BRIEF_DRY_RUN": "true"}),
             patch.object(brief, "fetch_news", return_value=[]),
             patch.object(brief, "fetch_calendar", return_value=[]),
+            patch.object(brief, "fetch_market", return_value={"checked_th": None, "quotes": {}, "us_close": {}}),
             patch.object(brief, "summarize", return_value=[]),
             patch.object(brief, "translate_and_analyze", return_value=analysis) as translate,
             patch("builtins.print") as print_output,
         ):
             result = brief.main()
         self.assertEqual(result, 0)
-        translate.assert_called_once_with([], [])
+        translate.assert_called_once_with([], [], {"checked_th": None, "quotes": {}, "us_close": {}}, None)
         self.assertIn("#บาทแข็ง", print_output.call_args.args[0])
 
 
