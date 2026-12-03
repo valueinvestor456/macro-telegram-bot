@@ -146,5 +146,97 @@
       "ค่าเงินบาท (USD/THB): ฟีดเช้าอยู่ที่ 34.03 บาท/ดอลลาร์ การเคลื่อนไหวของ DXY และยีลด์หลังตัวเลขคืนนี้อาจกำหนดแรงกดดันต่อบาท ส่วนแรงขายดอลลาร์จากธุรกรรมทองคำอาจช่วยพยุงบาทได้หากเกิดขึ้น"
     ],
     "marketUrl": "https://usd.deepsleep456.com/api/market-context"
+  },
+  "macro_validation": {
+    "schema": 1,
+    "as_of": "2026-12-03",
+    "cost_ticks": 1,
+    "target": "USDTHB_SPOT_NEXT_15M",
+    "prior": {
+      "from": "2026-09-23",
+      "to": "2026-11-04",
+      "days": 31,
+      "bars": 2469,
+      "macro": {
+        "n": 300,
+        "gross": -0.24,
+        "net": -1.24,
+        "net_win_pct": 10.7
+      },
+      "macro_LONG": {
+        "n": 144,
+        "gross": -0.118,
+        "net": -1.118,
+        "net_win_pct": 11.8
+      },
+      "macro_SHORT": {
+        "n": 156,
+        "gross": -0.353,
+        "net": -1.353,
+        "net_win_pct": 9.6
+      },
+      "spot": {
+        "n": 1635,
+        "gross": -0.201,
+        "net": -1.201,
+        "net_win_pct": 10.8
+      },
+      "spot_LONG": {
+        "n": 845,
+        "gross": -0.149,
+        "net": -1.149,
+        "net_win_pct": 10.7
+      },
+      "spot_SHORT": {
+        "n": 790,
+        "gross": -0.257,
+        "net": -1.257,
+        "net_win_pct": 11.0
+      }
+    },
+    "holdout": {
+      "from": "2026-11-05",
+      "to": "2026-12-02",
+      "days": 20,
+      "bars": 1471,
+      "macro": {
+        "n": 129,
+        "gross": -0.031,
+        "net": -1.031,
+        "net_win_pct": 17.1
+      },
+      "macro_LONG": {
+        "n": 64,
+        "gross": -0.094,
+        "net": -1.094,
+        "net_win_pct": 17.2
+      },
+      "macro_SHORT": {
+        "n": 65,
+        "gross": 0.031,
+        "net": -0.969,
+        "net_win_pct": 16.9
+      },
+      "spot": {
+        "n": 982,
+        "gross": -0.114,
+        "net": -1.114,
+        "net_win_pct": 12.2
+      },
+      "spot_LONG": {
+        "n": 497,
+        "gross": -0.129,
+        "net": -1.129,
+        "net_win_pct": 11.3
+      },
+      "spot_SHORT": {
+        "n": 485,
+        "gross": -0.099,
+        "net": -1.099,
+        "net_win_pct": 13.2
+      }
+    },
+    "summary": "Macro Score · -1.03 tick/ครั้ง · 129 สัญญาณ · หักต้นทุนสมมติ 1 tick ไปกลับ",
+    "decision": "WAIT · ผลเฉลี่ยหลังต้นทุนของกติกาตามทิศติดลบหรือเท่าทุน"
   }
 }
