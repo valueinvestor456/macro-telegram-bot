@@ -27,7 +27,6 @@ from zoneinfo import ZoneInfo
 import requests
 import schedule
 import yfinance as yf
-from macro_score import THRESHOLD, fetch_daily_macro_score, format_daily_macro_score
 from macro_validation import REPORT_URL, closed_setup
 from bs4 import BeautifulSoup
 from schedule_policy import (
@@ -519,11 +518,11 @@ def format_trend_line(market: dict | None) -> str:
         return "Trend (EMA20/50): N/A ⚠️"
     ema20, ema50 = emas
     if ema20 == ema50:
-        return f"⚪ Trend เป็นกลาง (EMA20 {ema20:.3f} = EMA50 {ema50:.3f})"
+        return f"⚪ Trend เป็นกลาง (EMA20 {ema20:.2f} = EMA50 {ema50:.2f})"
     up = ema20 > ema50
     arrow = "🟢 Uptrend" if up else "🔴 Downtrend"
     sign = ">" if up else "<"
-    return f"{arrow} (EMA20 {ema20:.3f} {sign} EMA50 {ema50:.3f})"
+    return f"{arrow} (EMA20 {ema20:.2f} {sign} EMA50 {ema50:.2f})"
 
 
 def compute_cip_fair(d: dict, market: dict | None) -> dict | None:
@@ -694,20 +693,30 @@ def format_macro_validation(reading: dict | None) -> str:
 def _line(name: str, data: dict | None, label: str) -> str:
     if data is None:
         return f"{label}: N/A ⚠️"
-    val = f"{data['last']:,.{data['dp']}f}{data['unit']}"
+    val = f"{data['last']:,.{min(data['dp'], 2)}f}{data['unit']}"
     if data["pct"] is None:
         return f"{label}: {val}"
     arrow = "🟢▲" if data["pct"] >= 0 else "🔴▼"
     return f"{label}: {val}  {arrow} {data['pct']:+.2f}%"
 
 
-def format_trade_signal(score: float | None, market: dict | None) -> str:
-    if score is None:
-        score_side = "N/A"
-    elif abs(score) < THRESHOLD:
-        score_side = "เป็นกลาง"
-    else:
-        score_side = "LONG" if score < 0 else "SHORT"
+def intraday_score_side(reading: dict | None) -> str:
+    if reading is None or reading.get("score") is None:
+        return "N/A"
+    if reading.get("confirmation") != "aligned":
+        return "ยังไม่ยืนยัน"
+    return {"weak": "LONG", "strong": "SHORT"}.get(reading.get("bias"), "ยังไม่ยืนยัน")
+
+
+def format_intraday_macro_score(reading: dict | None) -> str:
+    side = intraday_score_side(reading)
+    if side == "N/A":
+        return "🌐 Macro Score 15m: N/A · รอข้อมูลสด"
+    return f"🌐 Macro Score 15m: {reading['score']:+z.2f} · {side}"
+
+
+def format_trade_signal(reading: dict | None, market: dict | None) -> str:
+    score_side = intraday_score_side(reading)
 
     emas = trend_emas(market)
     if emas is None:
@@ -725,11 +734,11 @@ def format_trade_signal(score: float | None, market: dict | None) -> str:
 
 def format_message(d: dict, market: dict | None) -> str:
     now = format_th_timestamp()
-    score = fetch_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date())
+    score = fetch_thb_score()
 
     lines = [
         f"📊 Macro Summary — {now} (TH)",
-        format_daily_macro_score(score),
+        format_intraday_macro_score(score),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
     ]
 
@@ -738,15 +747,15 @@ def format_message(d: dict, market: dict | None) -> str:
     live_fut_z = fetch_tfex_usd_futures_dated("USDZ26")
     if live_fut_z and cip_z:
         arrow = f"{'🟢▲' if live_fut_z['pct'] >= 0 else '🔴▼'}{live_fut_z['pct']:+.2f}%"
-        lines.append(f"USDZ26 (Real/Fair): {live_fut_z['price']:.4f} / {cip_z['fair']:.4f} {arrow}")
+        lines.append(f"USDZ26 (Real/Fair): {live_fut_z['price']:.2f} / {cip_z['fair']:.2f} {arrow}")
         basis = live_fut_z["price"] - cip_z["fair"]
         verdict = "🔴 RICH" if basis > FUT_BASIS_THRESHOLD else ("🟢 CHEAP" if basis < -FUT_BASIS_THRESHOLD else "⚪ FAIR")
-        lines.append(f"Basis: {basis:+.4f} THB {verdict}")
+        lines.append(f"Basis: {basis:+z.2f} THB {verdict}")
     elif live_fut_z and not cip_z:
         arrow = f"{'🟢▲' if live_fut_z['pct'] >= 0 else '🔴▼'}{live_fut_z['pct']:+.2f}%"
-        lines.append(f"USDZ26 (Real/Fair): {live_fut_z['price']:.4f} / N/A ⚠️ {arrow}")
+        lines.append(f"USDZ26 (Real/Fair): {live_fut_z['price']:.2f} / N/A ⚠️ {arrow}")
     elif cip_z and not live_fut_z:
-        lines.append(f"USDZ26 (Real/Fair): N/A ⚠️ / {cip_z['fair']:.4f}")
+        lines.append(f"USDZ26 (Real/Fair): N/A ⚠️ / {cip_z['fair']:.2f}")
     else:
         lines.append("USDZ26 (Real/Fair): N/A ⚠️ / N/A ⚠️")
 
@@ -757,13 +766,13 @@ def format_message(d: dict, market: dict | None) -> str:
         basis = live_fut_h["price"] - cip_h["fair"]
         comparison = (f"🔴▼discount {abs(basis):.2f}" if basis < 0 else
                       f"🟢▲premium {basis:.2f}" if basis > 0 else "⚪ fair 0.00")
-        lines.append(f"USDH27 (Real/Fair): {live_fut_h['price']:.4f} / {cip_h['fair']:.4f} {comparison}")
+        lines.append(f"USDH27 (Real/Fair): {live_fut_h['price']:.2f} / {cip_h['fair']:.2f} {comparison}")
         verdict = "🔴 RICH" if basis > FUT_BASIS_THRESHOLD else ("🟢 CHEAP" if basis < -FUT_BASIS_THRESHOLD else "⚪ FAIR")
-        lines.append(f"Basis: {basis:+.4f} THB {verdict}")
+        lines.append(f"Basis: {basis:+z.2f} THB {verdict}")
     elif live_fut_h and not cip_h:
-        lines.append(f"USDH27 (Real/Fair): {live_fut_h['price']:.4f} / N/A ⚠️")
+        lines.append(f"USDH27 (Real/Fair): {live_fut_h['price']:.2f} / N/A ⚠️")
     elif cip_h and not live_fut_h:
-        lines.append(f"USDH27 (Real/Fair): N/A ⚠️ / {cip_h['fair']:.4f}")
+        lines.append(f"USDH27 (Real/Fair): N/A ⚠️ / {cip_h['fair']:.2f}")
     else:
         lines.append("USDH27 (Real/Fair): N/A ⚠️ / N/A ⚠️")
 
@@ -957,11 +966,11 @@ def job() -> bool | None:
 def format_usdz26_message(d: dict, market: dict | None) -> str:
     """USDZ26-focused macro summary (Dec 2026 futures)."""
     now = format_th_timestamp()
-    score = fetch_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date())
+    score = fetch_thb_score()
 
     lines = [
         f"📊 Macro Summary (USDZ26) — {now} (TH)",
-        format_daily_macro_score(score),
+        format_intraday_macro_score(score),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
     ]
 
@@ -970,14 +979,14 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
     live_fut_z = fetch_tfex_usd_futures_dated("USDZ26")
     if live_fut_z and cip_z:
         arrow = f"{'🟢▲' if live_fut_z['pct'] >= 0 else '🔴▼'} {live_fut_z['pct']:+.2f}%"
-        lines.append(f"USDZ26 จริง: {live_fut_z['price']:.4f} {arrow}")
-        lines.append(f"Futures ยุติธรรม: {cip_z['fair']:.4f}")
+        lines.append(f"USDZ26 จริง: {live_fut_z['price']:.2f} {arrow}")
+        lines.append(f"Futures ยุติธรรม: {cip_z['fair']:.2f}")
         basis = live_fut_z["price"] - cip_z["fair"]
         verdict = "🔴 RICH" if basis > FUT_BASIS_THRESHOLD else ("🟢 CHEAP" if basis < -FUT_BASIS_THRESHOLD else "⚪ FAIR")
-        lines.append(f"Basis: {basis:+.4f} THB {verdict}")
+        lines.append(f"Basis: {basis:+z.2f} THB {verdict}")
     elif live_fut_z or cip_z:
-        price_str = f"{live_fut_z['price']:.4f}" if live_fut_z else "N/A"
-        fair_str = f"{cip_z['fair']:.4f}" if cip_z else "N/A"
+        price_str = f"{live_fut_z['price']:.2f}" if live_fut_z else "N/A"
+        fair_str = f"{cip_z['fair']:.2f}" if cip_z else "N/A"
         lines.append(f"USDZ26 จริง: {price_str}")
         lines.append(f"Futures ยุติธรรม: {fair_str}")
     else:

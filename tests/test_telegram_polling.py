@@ -86,7 +86,7 @@ class TelegramPollingTests(unittest.TestCase):
         ):
             reply = main.format_usd_futures()
 
-        self.assertIn("💱 USD/THB: 33.700", reply)
+        self.assertIn("💱 USD/THB: 33.70 ", reply)
 
     def test_repeated_poll_conflicts_stop_without_sending_or_acknowledging(self):
         response = Mock(status_code=409)

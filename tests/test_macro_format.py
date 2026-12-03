@@ -14,8 +14,9 @@ class MacroFormatTests(TestCase):
         }
         with (
             patch.object(main, "format_th_timestamp", return_value="07/10/2026 21:49"),
-            patch.object(main, "fetch_daily_macro_score", return_value=-63.54) as fetch_score,
-            patch.object(main, "fetch_thb_score") as fetch_intraday,
+            patch.object(main, "fetch_thb_score", return_value={
+                "score": -63.542, "bias": "weak", "confirmation": "aligned",
+            }) as fetch_score,
             patch.object(
                 main,
                 "compute_cip_fair_fixed",
@@ -24,44 +25,51 @@ class MacroFormatTests(TestCase):
             patch.object(main, "fetch_tfex_usd_futures_dated", return_value=futures),
             patch.object(main, "fetch_calendar", return_value=[]),
         ):
-            message = main.format_message({}, market)
+            spot = {"USDTHB": {"last": 33.923, "dp": 3, "unit": "", "pct": -0.03}}
+            message = main.format_message(spot, market)
             fetch_score.assert_called_once()
-            fetch_intraday.assert_not_called()
 
-        self.assertIn("USDZ26 (Real/Fair): 33.4100 / 33.4910 🔴▼-0.03%", message)
-        self.assertIn("USDH27 (Real/Fair): 33.4100 / 33.2684 🟢▲premium 0.14", message)
+        self.assertIn("USDZ26 (Real/Fair): 33.41 / 33.49 🔴▼-0.03%", message)
+        self.assertIn("USDH27 (Real/Fair): 33.41 / 33.27 🟢▲premium 0.14", message)
+        self.assertIn("Basis: -0.08 THB", message)
+        self.assertIn("USD/THB: 33.92 ", message)
+        self.assertIn("EMA20 33.70 > EMA50 33.50", message)
         self.assertNotIn("มูลค่ายุติธรรม:", message)
         self.assertNotIn("USD/THB 15 นาที", message)
         self.assertNotIn("Spot 15m", message)
-        self.assertEqual(message.splitlines()[1], "🌐 Macro Score: -63.54 · บาทอ่อน (5 วันทำการ)")
+        self.assertEqual(message.splitlines()[1], "🌐 Macro Score 15m: -63.54 · LONG")
         self.assertEqual(message.splitlines()[-2], "📌 สัญญาณ: 🟢 LONG USD/THB (เห็นตรงกัน 2/2: Score LONG, Trend LONG)")
 
     def test_trade_signal_supports_short_and_requires_two_directional_votes(self):
         up = {"usdthb_trend": {"ema20": 33.7, "ema50": 33.5}}
         down = {"usdthb_trend": {"ema20": 33.5, "ema50": 33.7}}
         flat = {"usdthb_trend": {"ema20": 33.5, "ema50": 33.5}}
+        short = {"score": 25, "bias": "strong", "confirmation": "aligned"}
+        long = {"score": -63.54, "bias": "weak", "confirmation": "aligned"}
+        conflict = {**long, "confirmation": "conflict"}
+        quiet = {"score": -12.1, "bias": "flat", "confirmation": "none"}
         self.assertIn("🔴 SHORT USD/THB (เห็นตรงกัน 2/2: Score SHORT, Trend SHORT)",
-                      main.format_trade_signal(25, down))
-        for score, market in ((25, up), (-24.99, up), (None, up), (-63.54, None), (-63.54, flat)):
-            with self.subTest(score=score, market=market):
-                self.assertIn("⚪ WAIT", main.format_trade_signal(score, market))
+                      main.format_trade_signal(short, down))
+        for reading, market in ((short, up), (conflict, up), (quiet, up), (None, up), (long, None), (long, flat)):
+            with self.subTest(reading=reading, market=market):
+                self.assertIn("⚪ WAIT", main.format_trade_signal(reading, market))
 
     def test_usdh27_comparison_uses_price_gap_not_daily_change(self):
         for fair, expected in (
-            ({"fair": 33.2215}, "33.2215 🔴▼discount 0.13"),
-            ({"fair": 33.0900}, "33.0900 ⚪ fair 0.00"),
+            ({"fair": 33.2215}, "33.22 🔴▼discount 0.13"),
+            ({"fair": 33.0900}, "33.09 ⚪ fair 0.00"),
             (None, "N/A ⚠️"),
         ):
             with (
                 self.subTest(fair=fair),
-                patch.object(main, "fetch_daily_macro_score", return_value=None),
+                patch.object(main, "fetch_thb_score", return_value=None),
                 patch.object(main, "compute_cip_fair_fixed", side_effect=[None, fair]),
                 patch.object(main, "fetch_tfex_usd_futures_dated", return_value={"price": 33.09, "pct": 0.15}),
                 patch.object(main, "fetch_calendar", return_value=[]),
             ):
                 message = main.format_message({}, None)
                 line = next(line for line in message.splitlines() if line.startswith("USDH27"))
-                self.assertEqual(line, f"USDH27 (Real/Fair): 33.0900 / {expected}")
+                self.assertEqual(line, f"USDH27 (Real/Fair): 33.09 / {expected}")
 
     def test_score_excludes_mismatched_or_delayed_bars_and_abstains_with_one_factor(self):
         now = datetime(2026, 12, 3, 1, 3, tzinfo=timezone.utc)

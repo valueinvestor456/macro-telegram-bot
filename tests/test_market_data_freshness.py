@@ -70,7 +70,8 @@ class MarketDataFreshnessTests(TestCase):
         self.assertEqual(market["cip_fair_by_series"], {march: 33.6366})
         self.assertEqual(main.compute_cip_fair_fixed({}, market, 3), {"series": march, "fair": 33.6366})
         self.assertIn("Uptrend", main.format_trend_line(market))
-        self.assertIn("🟢 LONG", main.format_trade_signal(-63.54, market))
+        reading = {"score": -63.54, "bias": "weak", "confirmation": "aligned"}
+        self.assertIn("🟢 LONG", main.format_trade_signal(reading, market))
         self.assertEqual(get.call_args.args[0], main.INTRADAY_MARKET_URL)
 
     @patch.object(main.requests, "get")
