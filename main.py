@@ -710,9 +710,11 @@ def format_message(d: dict, market: dict | None) -> str:
         lines.append("USDH27 (Real/Fair): N/A ⚠️ / N/A ⚠️")
 
     lines.append(format_trend_line(market))
+    if market is None:
+        lines.append("⚠️ Fair และ EMA รอชุดข้อมูลอัตราดอกเบี้ยและแนวโน้มที่อัปเดตแล้ว")
     lines += [
         _line("DXY", d.get("DXY"), "💵 DXY"),
-        _line("GOLD", d.get("GOLD"), "🥇 Gold"),
+        _line("GOLD", d.get("GOLD"), "🥇 Gold Futures (GC=F)"),
         _line("US10Y", d.get("US10Y"), "🇺🇸 US10Y"),
         _line("TH10Y", d.get("TH10Y"), "🇹🇭 TH10Y"),
         _line("BDI", d.get("BDI"), "🚢 BDI"),
