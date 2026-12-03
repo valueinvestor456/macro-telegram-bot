@@ -27,7 +27,7 @@ class MacroFormatTests(TestCase):
             ),
             patch.object(main, "fetch_tfex_usd_futures_dated", return_value=futures),
             patch.object(main, "format_trend_line", return_value="Trend"),
-            patch.object(main, "compute_trade_signal", return_value=None),
+            patch.object(main, "format_macro_validation", return_value="Macro Score · WAIT"),
             patch.object(main, "fetch_calendar", return_value=[]),
         ):
             message = main.format_message({}, None)
@@ -50,7 +50,7 @@ class MacroFormatTests(TestCase):
                 patch.object(main, "fetch_thb_score", return_value=None),
                 patch.object(main, "compute_cip_fair_fixed", side_effect=[None, fair]),
                 patch.object(main, "fetch_tfex_usd_futures_dated", return_value={"price": 33.09, "pct": 0.15}),
-                patch.object(main, "compute_trade_signal", return_value=None),
+                patch.object(main, "format_macro_validation", return_value="Macro Score · WAIT"),
                 patch.object(main, "fetch_calendar", return_value=[]),
             ):
                 message = main.format_message({}, None)
@@ -77,12 +77,10 @@ class MacroFormatTests(TestCase):
         reading = main.compute_thb_score(data, now)
         self.assertAlmostEqual(reading["score"], -76.159416, places=5)
         self.assertEqual(reading["confirmation"], "aligned")
-        self.assertIn("Spot และปัจจัย 15 นาที LONG", main.compute_trade_signal(reading, {"usdthb_trend": {"direction": "up"}}, None, None))
 
         data["quotes"]["USDTHB"]["intraday"] = {**bar, "current": 33.98}
         reading = main.compute_thb_score(data, now)
         self.assertEqual(reading["confirmation"], "conflict")
-        self.assertIsNone(main.compute_trade_signal(reading, {"usdthb_trend": {"direction": "up"}}, None, None))
 
         data["quotes"]["DXY"]["intraday"]["current"] = 99.7
         data["quotes"]["USDCNH"]["intraday"]["current"] = 34.0051

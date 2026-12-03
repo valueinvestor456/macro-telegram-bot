@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 import requests
 import schedule
 import yfinance as yf
+from macro_validation import REPORT_URL, closed_setup
 from bs4 import BeautifulSoup
 from schedule_policy import (
     ALL_SLOTS, HOLIDAYS, SCHEDULE_CONFIG, TIMEZONE, bank_business_day,
@@ -403,7 +404,8 @@ def compute_thb_score(context: dict, now: datetime | None = None) -> dict | None
     factor_state = "missing" if bias == "missing" else "quiet" if not both_moving else "mixed" if bias == "flat" else "agreed"
     confirmation = ("none" if bias in {"flat", "missing"} else "pending" if direction == "flat"
                     else "aligned" if direction == bias else "conflict")
-    return {"score": score, "bias": bias, "factor_state": factor_state, "confirmation": confirmation,
+    setup = closed_setup([spot, recent_bar("DXY"), recent_bar("USDCNH")], spot["barStart"], now)
+    return {"score": score, "setup": setup, "bias": bias, "factor_state": factor_state, "confirmation": confirmation,
             "spot": spot["current"], "direction": direction, "move": move, "factors": factors,
             "bar_start": datetime.fromtimestamp(spot["barStart"] / 1000, ZoneInfo(TIMEZONE))}
 
@@ -621,52 +623,29 @@ def format_fut_line(cip: dict | None, live: dict | None) -> str:
     return f"{manual['series']} จริง: {manual['price']:.4f}"
 
 
-def compute_trade_signal(score: dict | None, market: dict | None, cip: dict | None, live: dict | None) -> str | None:
-    """Combines the three directional inputs already in the message -- THB
-    strength Score, USD/THB EMA20/50 trend, and futures basis vs CIP fair
-    value -- into one long/short read for USD/THB (equivalently: TFEX USD
-    futures), instead of leaving the reader to reconcile them by eye.
-
-    Each input votes LONG or SHORT USD/THB (abstains if neutral/unavailable):
-      - 15-minute market pressure votes only when spot confirms its direction
-      - EMA20/50: uptrend -> LONG; downtrend -> SHORT
-      - Basis: futures RICH (>fair by threshold) -> SHORT (expect reversion
-        down); CHEAP -> LONG
-    3/3 or 2/3 agreement -> directional call; otherwise -> NEUTRAL/WAIT."""
-    votes = []
-    reasons = []
-
-    if score and score["confirmation"] == "aligned":
-        d_ = "SHORT" if score["score"] > 0 else "LONG"
-        votes.append(d_)
-        reasons.append(f"Spot และปัจจัย 15 นาที {d_}")
-
-    trend = (market or {}).get("usdthb_trend")
-    if trend:
-        d_ = "LONG" if trend["direction"] == "up" else "SHORT"
-        votes.append(d_)
-        reasons.append(f"Trend {d_}")
-
-    if cip and live:
-        basis = live["price"] - cip["fair"]
-        if abs(basis) > FUT_BASIS_THRESHOLD:
-            d_ = "SHORT" if basis > 0 else "LONG"
-            votes.append(d_)
-            reasons.append(f"Basis {'RICH' if basis > 0 else 'CHEAP'}->{d_}")
-
-    longs, shorts = votes.count("LONG"), votes.count("SHORT")
-    total = len(votes)
-    if total < 2:
-        return None  # one lone vote isn't enough to call a direction
-
-    if shorts == 0:
-        return f"📌 สัญญาณ: 🟢 LONG USD/THB (เห็นตรงกัน {total}/{total}: {', '.join(reasons)})"
-    if longs == 0:
-        return f"📌 สัญญาณ: 🔴 SHORT USD/THB (เห็นตรงกัน {total}/{total}: {', '.join(reasons)})"
-    if longs != shorts:
-        lean = "LONG" if longs > shorts else "SHORT"
-        return f"📌 สัญญาณ: ⚪ เอียง {lean} ({longs}L/{shorts}S: {', '.join(reasons)})"
-    return f"📌 สัญญาณ: ⚪ สัญญาณขัดแย้ง — รอความชัดเจน ({', '.join(reasons)})"
+def format_macro_validation(reading: dict | None) -> str:
+    try:
+        response = requests.get(REPORT_URL, timeout=(3, 5))
+        response.raise_for_status()
+        report = response.json()["macro_validation"]
+        today = datetime.now(ZoneInfo(TIMEZONE)).date()
+        age = (today - date.fromisoformat(report["as_of"])).days
+        if (report["schema"] != 1 or report["target"] != "USDTHB_SPOT_NEXT_15M"
+                or not 0 <= age <= 5 or not all(isinstance(report[key], str) for key in ("summary", "decision"))):
+            raise ValueError("Invalid or stale validation")
+        side = (reading or {}).get("setup")
+        history = report["holdout"]
+        if side in ("LONG", "SHORT"):
+            group = history["macro_" + side]
+            if group["n"]:
+                net = group["net"]
+                status = "WAIT" if net <= 0 else "บัญชีจำลอง"
+                return (f"📏 Macro Score · แท่งปิดเข้าเงื่อนไข {side} · {net:+.2f} tick/ครั้ง · {status}\n"
+                        f"Spot 15 นาที · {group['n']} ครั้ง ถึง {history['to']} · ต้นทุนสมมติ 1 tick ไปกลับ")
+            return f"📏 Macro Score · WAIT · รอตัวอย่างฝั่ง {side}"
+        return f"📏 WAIT · ยังไม่พบชุดสัญญาณที่ยืนยันจากแท่งปิด\n{report['summary']} · ภาพรวมถึง {history['to']}"
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        return "📏 Macro Score · WAIT · รอผลทดสอบ Spot 15 นาทีที่อัปเดต"
 
 
 # ---------------------------------------------------------------------------
@@ -743,9 +722,7 @@ def format_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
-    signal = compute_trade_signal(score, market, cip_z, live_fut_z)
-    if signal:
-        lines.append(signal)
+    lines.append(format_macro_validation(score))
 
     catalyst = format_catalyst_line(fetch_calendar())
     if catalyst:
@@ -964,9 +941,7 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
-    signal = compute_trade_signal(score, market, cip_z, live_fut_z)
-    if signal:
-        lines.append(signal)
+    lines.append(format_macro_validation(score))
 
     catalyst = format_catalyst_line(fetch_calendar())
     if catalyst:
