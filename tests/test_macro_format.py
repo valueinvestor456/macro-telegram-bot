@@ -9,7 +9,7 @@ class MacroFormatTests(TestCase):
     def test_summary_uses_compact_usdz26_line_and_shows_spot_conflict(self):
         score = {
             "score": -19.5, "bias": "weak", "confirmation": "conflict", "move": -0.009,
-            "factors": {"DXY": {"points": -16.4}, "USD/SGD": {"points": -3.1}},
+            "factors": {"DXY": {"points": -16.4}, "USD/CNH": {"points": -3.1}},
             "bar_start": datetime(2026, 10, 7, 21, 45),
         }
         futures = {
@@ -34,8 +34,8 @@ class MacroFormatTests(TestCase):
         self.assertIn("USDZ26 (Real/Fair): 33.4100 / 33.4910 🔴▼-0.03%", message)
         self.assertIn("USDH27 (Real/Fair): 33.4100 / 33.2684 🟢▲premium 0.14", message)
         self.assertNotIn("มูลค่ายุติธรรม:", message)
-        self.assertIn("Score 15 นาที -19.5 · แรงเอนทางบาทอ่อน · 2/3", message)
-        self.assertIn("DXY -16.4 · USD/SGD -3.1", message)
+        self.assertIn("Score 15 นาที -19.5 · แรงเอนทางบาทอ่อน · 2/2", message)
+        self.assertIn("DXY -16.4 · USD/CNH -3.1", message)
         self.assertIn("Spot ในแท่ง 21:45 น. -0.009 บาท · Spot สวนทาง", message)
 
     def test_usdh27_comparison_uses_price_gap_not_daily_change(self):
@@ -64,7 +64,7 @@ class MacroFormatTests(TestCase):
             "USDTHB": {"intraday": bar, "change": 0.9},
             "DXY": {"intraday": {**bar, "open": 100, "current": 100.05}},
             "USDCNH": {"intraday": {**bar, "barStart": start - 900000}},
-            "USDSGD": {"intraday": {**bar, "mode": "delayed_streaming_900"}},
+            "USDSGD": {"intraday": {**bar, "current": 1.50, "open": 1.35}},
         }}
         reading = main.compute_thb_score(data, now)
         self.assertEqual(len(reading["factors"]), 1)
@@ -74,7 +74,7 @@ class MacroFormatTests(TestCase):
 
         data["quotes"]["USDCNH"]["intraday"].update(barStart=start, current=34)
         reading = main.compute_thb_score(data, now)
-        self.assertAlmostEqual(reading["score"], -26.655795, places=5)
+        self.assertAlmostEqual(reading["score"], -38.079708, places=5)
         self.assertEqual(reading["confirmation"], "aligned")
         self.assertIn("Score 15 นาที LONG", main.compute_trade_signal(reading, {"usdthb_trend": {"direction": "up"}}, None, None))
 

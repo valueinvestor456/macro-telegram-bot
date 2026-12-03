@@ -390,13 +390,13 @@ def compute_thb_score(context: dict, now: datetime | None = None) -> dict | None
     move = math.floor((spot["current"] - spot["open"]) * 1000 + 0.5) / 1000
     direction = "flat" if abs(move) < 0.005 else "weak" if move > 0 else "strong"
     factors = {}
-    for symbol, label, weight in (("DXY", "DXY", 35), ("USDCNH", "USD/CNH", 35), ("USDSGD", "USD/SGD", 30)):
+    for symbol, label in (("DXY", "DXY"), ("USDCNH", "USD/CNH")):
         bar = recent_bar(symbol)
         if bar is not None and bar["barStart"] == spot["barStart"]:
             change = (bar["current"] / bar["open"] - 1) * 100
-            factors[label] = {"change": change, "points": -weight * math.tanh(change / 0.05)}
+            factors[label] = {"change": change, "points": -50 * math.tanh(change / 0.05)}
 
-    score = sum(factor["points"] for factor in factors.values()) if len(factors) >= 2 else None
+    score = sum(factor["points"] for factor in factors.values()) if len(factors) == 2 else None
     bias = "missing" if score is None else "strong" if score >= 15 else "weak" if score <= -15 else "flat"
     confirmation = ("none" if bias in {"flat", "missing"} else "pending" if direction == "flat"
                     else "aligned" if direction == bias else "conflict")
@@ -420,11 +420,11 @@ def format_thb_score(reading: dict | None) -> list[str]:
     factors = reading["factors"]
     spot = f"Spot ในแท่ง {reading['bar_start']:%H:%M} น. {reading['move']:+.3f} บาท"
     if reading["score"] is None:
-        return [f"🎯 Score 15 นาที: ปัจจัยสด {len(factors)}/3 ยังไม่พอ", f"   ⤷ {spot}"]
+        return [f"🎯 Score 15 นาที: ปัจจัยสด {len(factors)}/2 ยังไม่พอ", f"   ⤷ {spot}"]
     pressure = {"strong": "แรงเอนทางบาทแข็ง", "weak": "แรงเอนทางบาทอ่อน", "flat": "แรงตลาดยังไม่ชัด"}[reading["bias"]]
     confirmation = {"aligned": "Spot สอดคล้อง", "conflict": "Spot สวนทาง", "pending": "รอ Spot ยืนยัน", "none": ""}[reading["confirmation"]]
     detail = " · ".join(f"{label} {factor['points']:+.1f}" for label, factor in factors.items())
-    return [f"🎯 Score 15 นาที {reading['score']:+.1f} · {pressure} · {len(factors)}/3",
+    return [f"🎯 Score 15 นาที {reading['score']:+.1f} · {pressure} · {len(factors)}/2",
             f"   ⤷ {detail}", "   ⤷ " + " · ".join(filter(None, (spot, confirmation)))]
 
 
