@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 import requests
 import schedule
 import yfinance as yf
+from macro_score import format_daily_macro_score
 from macro_validation import REPORT_URL, closed_setup
 from bs4 import BeautifulSoup
 from schedule_policy import (
@@ -640,12 +641,13 @@ def format_macro_validation(reading: dict | None) -> str:
             if group["n"]:
                 net = group["net"]
                 status = "WAIT" if net <= 0 else "บัญชีจำลอง"
-                return (f"📏 Macro Score · แท่งปิดเข้าเงื่อนไข {side} · {net:+.2f} tick/ครั้ง · {status}\n"
+                return (f"📏 ผลทดสอบ Spot 15 นาที · แท่งปิดเข้าเงื่อนไข {side} · {net:+.2f} tick/ครั้ง · {status}\n"
                         f"Spot 15 นาที · {group['n']} ครั้ง ถึง {history['to']} · ต้นทุนสมมติ 1 tick ไปกลับ")
-            return f"📏 Macro Score · WAIT · รอตัวอย่างฝั่ง {side}"
-        return f"📏 WAIT · ยังไม่พบชุดสัญญาณที่ยืนยันจากแท่งปิด\n{report['summary']} · ภาพรวมถึง {history['to']}"
+            return f"📏 ผลทดสอบ Spot 15 นาที · WAIT · รอตัวอย่างฝั่ง {side}"
+        summary = report["summary"].removeprefix("Macro Score · ")
+        return f"📏 Spot 15 นาที · WAIT · ยังไม่พบชุดสัญญาณที่ยืนยันจากแท่งปิด\n{summary} · ภาพรวมถึง {history['to']}"
     except (requests.RequestException, KeyError, TypeError, ValueError):
-        return "📏 Macro Score · WAIT · รอผลทดสอบ Spot 15 นาทีที่อัปเดต"
+        return "📏 Spot 15 นาที · WAIT · รอผลทดสอบ Spot 15 นาทีที่อัปเดต"
 
 
 # ---------------------------------------------------------------------------
@@ -722,6 +724,7 @@ def format_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
+    lines.append(format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()))
     lines.append(format_macro_validation(score))
 
     catalyst = format_catalyst_line(fetch_calendar())
@@ -941,6 +944,7 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
+    lines.append(format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()))
     lines.append(format_macro_validation(score))
 
     catalyst = format_catalyst_line(fetch_calendar())

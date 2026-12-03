@@ -937,19 +937,26 @@ def main() -> int:
             send(text)
             print(f"[brief] Telegram confirmed at {now.astimezone(BANGKOK).isoformat()}")
         if output := os.environ.get("DAILY_BRIEF_WEBSITE_OUTPUT"):
+            from macro_score import score_snapshot
             from macro_validation import REPORT_URL, daily_report
 
             digest = website_digest(analysis["news"], now, analysis["events"])
-            try:
-                digest["macro_validation"] = daily_report(now.astimezone(BANGKOK).date())
-            except Exception as error:
-                print(f"[macro validation] {type(error).__name__}; retaining previous report if available", file=sys.stderr)
+            local_day = now.astimezone(BANGKOK).date()
+            previous_digest = None
+            for key, build_report in (("macro_validation", daily_report), ("macro_score", score_snapshot)):
                 try:
-                    previous = requests.get(REPORT_URL, timeout=(3, 5))
-                    previous.raise_for_status()
-                    digest["macro_validation"] = previous.json()["macro_validation"]
-                except (requests.RequestException, KeyError, TypeError, ValueError):
-                    pass
+                    digest[key] = build_report(local_day)
+                except Exception as error:
+                    print(f"[{key}] {type(error).__name__}; retaining previous report if available", file=sys.stderr)
+                    if previous_digest is None:
+                        try:
+                            previous = requests.get(REPORT_URL, timeout=(3, 5))
+                            previous.raise_for_status()
+                            previous_digest = previous.json()
+                        except (requests.RequestException, TypeError, ValueError):
+                            previous_digest = {}
+                    if isinstance(previous_digest, dict) and key in previous_digest:
+                        digest[key] = previous_digest[key]
             Path(output).write_text(json.dumps(digest, ensure_ascii=False) + "\n", encoding="utf-8")
         return 0
     except Exception as exc:

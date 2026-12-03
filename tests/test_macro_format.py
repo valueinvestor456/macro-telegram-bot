@@ -20,6 +20,7 @@ class MacroFormatTests(TestCase):
         with (
             patch.object(main, "format_th_timestamp", return_value="07/10/2026 21:49"),
             patch.object(main, "fetch_thb_score", return_value=score),
+            patch.object(main, "format_daily_macro_score", return_value="Macro Score (−100 ถึง +100): +42.00 · แรงกดดันให้บาทแข็ง"),
             patch.object(
                 main,
                 "compute_cip_fair_fixed",
@@ -38,6 +39,7 @@ class MacroFormatTests(TestCase):
         self.assertIn("USD/THB 15 นาที · บาทแข็ง · 33.400 (-0.009 บาท) · แท่งเริ่ม 21:45 น.", message)
         self.assertIn("สองปัจจัยสวนทางกับ Spot · DXY +0.026% · USD/CNH +0.015%", message)
         self.assertNotIn("-39.5", message)
+        self.assertIn("Macro Score (−100 ถึง +100): +42.00 · แรงกดดันให้บาทแข็ง", message)
 
     def test_usdh27_comparison_uses_price_gap_not_daily_change(self):
         for fair, expected in (
@@ -48,6 +50,7 @@ class MacroFormatTests(TestCase):
             with (
                 self.subTest(fair=fair),
                 patch.object(main, "fetch_thb_score", return_value=None),
+                patch.object(main, "format_daily_macro_score", return_value="Macro Score: N/A"),
                 patch.object(main, "compute_cip_fair_fixed", side_effect=[None, fair]),
                 patch.object(main, "fetch_tfex_usd_futures_dated", return_value={"price": 33.09, "pct": 0.15}),
                 patch.object(main, "format_macro_validation", return_value="Macro Score · WAIT"),
