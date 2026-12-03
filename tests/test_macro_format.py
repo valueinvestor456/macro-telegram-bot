@@ -6,40 +6,45 @@ import main
 
 
 class MacroFormatTests(TestCase):
-    def test_summary_uses_compact_usdz26_line_and_shows_spot_conflict(self):
-        score = {
-            "score": -39.5, "bias": "weak", "factor_state": "agreed", "confirmation": "conflict",
-            "spot": 33.4, "direction": "strong", "move": -0.009,
-            "factors": {"DXY": {"change": 0.026}, "USD/CNH": {"change": 0.015}},
-            "bar_start": datetime(2026, 10, 7, 21, 45),
-        }
+    def test_summary_uses_compact_futures_lines_and_closes_with_the_agreed_signal(self):
+        market = {"usdthb_trend": {"ema20": 33.7, "ema50": 33.5}}
         futures = {
             "price": 33.4100,
             "pct": -0.03,
         }
         with (
             patch.object(main, "format_th_timestamp", return_value="07/10/2026 21:49"),
-            patch.object(main, "fetch_thb_score", return_value=score),
-            patch.object(main, "format_daily_macro_score", return_value="🌐 Macro Score: +42.00 · บาทแข็ง (5 วันทำการ)"),
+            patch.object(main, "fetch_daily_macro_score", return_value=-63.54) as fetch_score,
+            patch.object(main, "fetch_thb_score") as fetch_intraday,
             patch.object(
                 main,
                 "compute_cip_fair_fixed",
                 side_effect=[{"fair": 33.4910}, {"fair": 33.2684}],
             ),
             patch.object(main, "fetch_tfex_usd_futures_dated", return_value=futures),
-            patch.object(main, "format_trend_line", return_value="Trend"),
-            patch.object(main, "format_macro_validation", return_value="Macro Score · WAIT"),
             patch.object(main, "fetch_calendar", return_value=[]),
         ):
-            message = main.format_message({}, None)
+            message = main.format_message({}, market)
+            fetch_score.assert_called_once()
+            fetch_intraday.assert_not_called()
 
         self.assertIn("USDZ26 (Real/Fair): 33.4100 / 33.4910 🔴▼-0.03%", message)
         self.assertIn("USDH27 (Real/Fair): 33.4100 / 33.2684 🟢▲premium 0.14", message)
         self.assertNotIn("มูลค่ายุติธรรม:", message)
-        self.assertIn("USD/THB 15 นาที · บาทแข็ง · 33.400 (-0.009 บาท) · แท่งเริ่ม 21:45 น.", message)
-        self.assertIn("สองปัจจัยสวนทางกับ Spot · DXY +0.026% · USD/CNH +0.015%", message)
-        self.assertNotIn("-39.5", message)
-        self.assertEqual(message.splitlines()[1], "🌐 Macro Score: +42.00 · บาทแข็ง (5 วันทำการ)")
+        self.assertNotIn("USD/THB 15 นาที", message)
+        self.assertNotIn("Spot 15m", message)
+        self.assertEqual(message.splitlines()[1], "🌐 Macro Score: -63.54 · บาทอ่อน (5 วันทำการ)")
+        self.assertEqual(message.splitlines()[-2], "📌 สัญญาณ: 🟢 LONG USD/THB (เห็นตรงกัน 2/2: Score LONG, Trend LONG)")
+
+    def test_trade_signal_supports_short_and_requires_two_directional_votes(self):
+        up = {"usdthb_trend": {"ema20": 33.7, "ema50": 33.5}}
+        down = {"usdthb_trend": {"ema20": 33.5, "ema50": 33.7}}
+        flat = {"usdthb_trend": {"ema20": 33.5, "ema50": 33.5}}
+        self.assertIn("🔴 SHORT USD/THB (เห็นตรงกัน 2/2: Score SHORT, Trend SHORT)",
+                      main.format_trade_signal(25, down))
+        for score, market in ((25, up), (-24.99, up), (None, up), (-63.54, None), (-63.54, flat)):
+            with self.subTest(score=score, market=market):
+                self.assertIn("⚪ WAIT", main.format_trade_signal(score, market))
 
     def test_usdh27_comparison_uses_price_gap_not_daily_change(self):
         for fair, expected in (
@@ -49,11 +54,9 @@ class MacroFormatTests(TestCase):
         ):
             with (
                 self.subTest(fair=fair),
-                patch.object(main, "fetch_thb_score", return_value=None),
-                patch.object(main, "format_daily_macro_score", return_value="Macro Score: N/A"),
+                patch.object(main, "fetch_daily_macro_score", return_value=None),
                 patch.object(main, "compute_cip_fair_fixed", side_effect=[None, fair]),
                 patch.object(main, "fetch_tfex_usd_futures_dated", return_value={"price": 33.09, "pct": 0.15}),
-                patch.object(main, "format_macro_validation", return_value="Macro Score · WAIT"),
                 patch.object(main, "fetch_calendar", return_value=[]),
             ):
                 message = main.format_message({}, None)

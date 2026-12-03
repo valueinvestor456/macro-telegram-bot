@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 import requests
 import schedule
 import yfinance as yf
-from macro_score import format_daily_macro_score
+from macro_score import THRESHOLD, fetch_daily_macro_score, format_daily_macro_score
 from macro_validation import REPORT_URL, closed_setup
 from bs4 import BeautifulSoup
 from schedule_policy import (
@@ -305,6 +305,8 @@ MARKET_DATA_URLS = (
     "https://usd.deepsleep456.com/market-data.json",
 )
 MARKET_DATA_MAX_AGE = timedelta(hours=6)
+INTRADAY_MARKET_URL = "https://usd.deepsleep456.com/api/market-context"
+DAILY_CONTEXT_MAX_AGE_HOURS = 96
 
 
 def _market_data_is_fresh(payload: object, now: datetime | None = None) -> bool:
@@ -321,12 +323,40 @@ def _market_data_is_fresh(payload: object, now: datetime | None = None) -> bool:
     return -timedelta(minutes=5) <= age <= MARKET_DATA_MAX_AGE
 
 
+def fetch_dashboard_valuation_context() -> dict | None:
+    """Recover the dashboard's CIP and daily EMA when the market snapshot is stale."""
+    try:
+        response = requests.get(INTRADAY_MARKET_URL, timeout=(4, 8), headers={"Cache-Control": "no-cache"})
+        response.raise_for_status()
+        context = response.json()["context"]
+        checked = datetime.fromisoformat(context["fetched_at"])
+        if checked.tzinfo is None:
+            return None
+        age = datetime.now(timezone.utc) - checked
+        slow_age = context["freshness"]["slow_snapshot_hours"]
+        if (not -timedelta(seconds=15) <= age < timedelta(minutes=2)
+                or type(slow_age) not in (int, float) or not 0 <= slow_age <= DAILY_CONTEXT_MAX_AGE_HOURS):
+            return None
+        fair_by_series = {}
+        for contract in context.get("comparison") or []:
+            if not isinstance(contract, dict):
+                continue
+            series, fair = contract.get("label"), contract.get("fair")
+            if isinstance(series, str) and type(fair) in (int, float) and math.isfinite(fair) and fair > 0:
+                fair_by_series[series] = fair
+        market = {"usdthb_trend": context.get("trend"), "cip_fair_by_series": fair_by_series}
+        return market if trend_emas(market) is not None or fair_by_series else None
+    except (requests.RequestException, KeyError, TypeError, ValueError) as error:
+        print(f"  [N/A] dashboard CIP/Trend: {type(error).__name__}", file=sys.stderr)
+        return None
+
+
 def fetch_market_data_json() -> dict | None:
     """Get a fresh market snapshot for the score and CIP fair-price inputs.
 
     GitHub is the source updated by the market-data workflow. The dashboard's
-    static Cloudflare copy is only a fallback, and must pass the same age check.
-    If neither source is fresh, callers render N/A instead of a stale target.
+    static Cloudflare copy must pass the same age check. The dashboard context
+    can supply CIP and daily EMA independently of that snapshot.
     """
     for url in MARKET_DATA_URLS:
         try:
@@ -340,8 +370,7 @@ def fetch_market_data_json() -> dict | None:
             print(f"  [stale -> skip] market-data.json: {updated!r} from {url}", file=sys.stderr)
         except Exception as e:
             print(f"  [FAIL -> try next] market-data.json from {url}: {type(e).__name__}: {e}", file=sys.stderr)
-    print("  [FAIL -> omit score/CIP] no fresh market-data.json source", file=sys.stderr)
-    return None
+    return fetch_dashboard_valuation_context()
 
 
 def fetch_all() -> dict:
@@ -361,9 +390,6 @@ def fetch_all() -> dict:
 # ---------------------------------------------------------------------------
 # 1b) THB MARKET PRESSURE + CIP FUTURES FAIR VALUE
 # ---------------------------------------------------------------------------
-INTRADAY_MARKET_URL = "https://usd.deepsleep456.com/api/market-context"
-
-
 def compute_thb_score(context: dict, now: datetime | None = None) -> dict | None:
     """Match the dashboard's intradayPressure calculation in signal-score.js."""
     try:
@@ -470,21 +496,34 @@ def next_tfex_settlement(today: date | None = None) -> tuple[date, int, int]:
         y += 1
 
 
+def trend_emas(market: dict | None) -> tuple[float, float] | None:
+    trend = (market or {}).get("usdthb_trend")
+    if not isinstance(trend, dict):
+        return None
+    ema20, ema50 = trend.get("ema20"), trend.get("ema50")
+    if any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0
+           for value in (ema20, ema50)):
+        return None
+    return ema20, ema50
+
+
 def format_trend_line(market: dict | None) -> str:
     """EMA(20)/EMA(50) trend filter, as a USD1! (TFEX USD futures) proxy -- no
     free API for the actual futures series, but it tracks USD/THB spot
     closely via CIP arbitrage. Computed server-side (THB=X via yfinance) in
     the dashboard project's scripts/fetch_market_data.py and read here from
     the same published usd/market-data.json rather than re-scraping it.
-    Direction is the EMA20-vs-EMA50 crossover -- the two numbers alone tell
-    the story, no separate signal needed."""
-    trend = (market or {}).get("usdthb_trend")
-    if not trend:
+    Direction is the comparison of EMA20 and EMA50."""
+    emas = trend_emas(market)
+    if emas is None:
         return "Trend (EMA20/50): N/A ⚠️"
-    up = trend["direction"] == "up"
+    ema20, ema50 = emas
+    if ema20 == ema50:
+        return f"⚪ Trend เป็นกลาง (EMA20 {ema20:.3f} = EMA50 {ema50:.3f})"
+    up = ema20 > ema50
     arrow = "🟢 Uptrend" if up else "🔴 Downtrend"
     sign = ">" if up else "<"
-    return f"{arrow} (EMA20 {trend['ema20']:.3f} {sign} EMA50 {trend['ema50']:.3f})"
+    return f"{arrow} (EMA20 {ema20:.3f} {sign} EMA50 {ema50:.3f})"
 
 
 def compute_cip_fair(d: dict, market: dict | None) -> dict | None:
@@ -505,6 +544,13 @@ def compute_cip_fair(d: dict, market: dict | None) -> dict | None:
 
 def compute_cip_fair_fixed(d: dict, market: dict | None, month: int) -> dict | None:
     """CIP fair value for a fixed TFEX USD contract (e.g., Mar=3, Dec=12)."""
+    today = datetime.now(ZoneInfo(TIMEZONE)).date()
+    year = today.year + (month < today.month)
+    series = f"USD{MONTH_CODE_BY_IDX[month - 1]}{year % 100:02d}"
+    published_fair = ((market or {}).get("cip_fair_by_series") or {}).get(series)
+    if published_fair is not None:
+        return {"fair": published_fair, "series": series}
+
     usdthb = d.get("USDTHB")
     if not usdthb or not market:
         return None
@@ -513,18 +559,12 @@ def compute_cip_fair_fixed(d: dict, market: dict | None, month: int) -> dict | N
     if i_th is None or i_us is None:
         return None
 
-    today = date.today()
-    y = today.year
-    if month < today.month:
-        y += 1
-
-    last_day = calendar.monthrange(y, month)[1]
-    settlement = date(y, month, last_day) - timedelta(days=2)
+    last_day = calendar.monthrange(year, month)[1]
+    settlement = date(year, month, last_day) - timedelta(days=2)
 
     days = max((settlement - today).days, 1)
     t = days / 365.0
     cip_fair = usdthb["last"] * (1 + i_th / 100 * t) / (1 + i_us / 100 * t)
-    series = f"USD{MONTH_CODE_BY_IDX[month - 1]}{y % 100:02d}"
     return {"fair": cip_fair, "series": series}
 
 
@@ -661,15 +701,36 @@ def _line(name: str, data: dict | None, label: str) -> str:
     return f"{label}: {val}  {arrow} {data['pct']:+.2f}%"
 
 
+def format_trade_signal(score: float | None, market: dict | None) -> str:
+    if score is None:
+        score_side = "N/A"
+    elif abs(score) < THRESHOLD:
+        score_side = "เป็นกลาง"
+    else:
+        score_side = "LONG" if score < 0 else "SHORT"
+
+    emas = trend_emas(market)
+    if emas is None:
+        trend_side = "N/A"
+    elif emas[0] == emas[1]:
+        trend_side = "เป็นกลาง"
+    else:
+        trend_side = "LONG" if emas[0] > emas[1] else "SHORT"
+    votes = f"Score {score_side}, Trend {trend_side}"
+    if score_side == trend_side and score_side in ("LONG", "SHORT"):
+        icon = "🟢" if score_side == "LONG" else "🔴"
+        return f"📌 สัญญาณ: {icon} {score_side} USD/THB (เห็นตรงกัน 2/2: {votes})"
+    return f"📌 สัญญาณ: ⚪ WAIT · รอการยืนยัน ({votes})"
+
+
 def format_message(d: dict, market: dict | None) -> str:
     now = format_th_timestamp()
-    score = fetch_thb_score()
+    score = fetch_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date())
 
     lines = [
         f"📊 Macro Summary — {now} (TH)",
-        format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()),
+        format_daily_macro_score(score),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
-        *format_thb_score(score),
     ]
 
     # USDZ26 (Dec 2026) — current contract
@@ -719,7 +780,7 @@ def format_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
-    lines.append(format_macro_validation(score))
+    lines.append(format_trade_signal(score, market))
 
     catalyst = format_catalyst_line(fetch_calendar())
     if catalyst:
@@ -896,13 +957,12 @@ def job() -> bool | None:
 def format_usdz26_message(d: dict, market: dict | None) -> str:
     """USDZ26-focused macro summary (Dec 2026 futures)."""
     now = format_th_timestamp()
-    score = fetch_thb_score()
+    score = fetch_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date())
 
     lines = [
         f"📊 Macro Summary (USDZ26) — {now} (TH)",
-        format_daily_macro_score(datetime.now(ZoneInfo(TIMEZONE)).date()),
+        format_daily_macro_score(score),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
-        *format_thb_score(score),
     ]
 
     # USDZ26 (Dec 2026) - focus
@@ -938,7 +998,7 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
         spread = us["last"] - th["last"]
         lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
-    lines.append(format_macro_validation(score))
+    lines.append(format_trade_signal(score, market))
 
     catalyst = format_catalyst_line(fetch_calendar())
     if catalyst:

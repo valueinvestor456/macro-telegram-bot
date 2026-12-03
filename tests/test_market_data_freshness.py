@@ -46,9 +46,41 @@ class MarketDataFreshnessTests(TestCase):
         get.side_effect = [
             self.response(self.payload(timedelta(days=1))),
             self.response(self.payload(timedelta(days=9))),
+            self.response({"context": {"fetched_at": (self.now - timedelta(minutes=3)).isoformat()}}),
         ]
 
         self.assertIsNone(main.fetch_market_data_json())
+
+    @patch.object(main.requests, "get")
+    def test_stale_snapshots_recover_cip_and_trend_from_fresh_dashboard(self, get):
+        today = self.now.astimezone(main.ZoneInfo(main.TIMEZONE)).date()
+        march = f"USDH{(today.year + (today.month > 3)) % 100:02d}"
+        get.side_effect = [
+            self.response(self.payload(timedelta(hours=7))),
+            self.response(self.payload(timedelta(days=30))),
+            self.response({"context": {
+                "fetched_at": self.now.isoformat(),
+                "freshness": {"slow_snapshot_hours": 7.4},
+                "trend": {"ema20": 33.87, "ema50": 33.69},
+                "comparison": [{"label": march, "fair": 33.6366}, {"label": "USDZ99", "fair": -1}],
+            }}),
+        ]
+
+        market = main.fetch_market_data_json()
+        self.assertEqual(market["cip_fair_by_series"], {march: 33.6366})
+        self.assertEqual(main.compute_cip_fair_fixed({}, market, 3), {"series": march, "fair": 33.6366})
+        self.assertIn("Uptrend", main.format_trend_line(market))
+        self.assertIn("🟢 LONG", main.format_trade_signal(-63.54, market))
+        self.assertEqual(get.call_args.args[0], main.INTRADAY_MARKET_URL)
+
+    @patch.object(main.requests, "get")
+    def test_current_dashboard_snapshot_does_not_reuse_old_ema_and_rates(self, get):
+        get.return_value = self.response({"context": {
+            "fetched_at": self.now.isoformat(),
+            "freshness": {"slow_snapshot_hours": main.DAILY_CONTEXT_MAX_AGE_HOURS + 1},
+            "trend": {"ema20": 33.87, "ema50": 33.69},
+        }})
+        self.assertIsNone(main.fetch_dashboard_valuation_context())
 
     @patch.object(main.requests, "get")
     def test_primary_failure_can_use_fresh_fallback(self, get):

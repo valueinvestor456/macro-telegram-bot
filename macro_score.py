@@ -84,8 +84,7 @@ def score_snapshot(as_of: date) -> dict:
             "score": score, "direction": direction}
 
 
-def format_daily_macro_score(as_of: date) -> str:
-    label = "🌐 Macro Score"
+def fetch_daily_macro_score(as_of: date) -> float | None:
     try:
         response = requests.get(SCORE_URL, timeout=(3, 5))
         response.raise_for_status()
@@ -98,6 +97,13 @@ def format_daily_macro_score(as_of: date) -> str:
                 or close_date >= published):
             raise ValueError("Invalid or stale Macro Score")
     except (requests.RequestException, KeyError, TypeError, ValueError):
+        return None
+    return score
+
+
+def format_daily_macro_score(score: float | None) -> str:
+    label = "🌐 Macro Score"
+    if score is None:
         return f"{label}: N/A · รอข้อมูลรายวัน"
     direction = "บาทแข็ง" if score > 0 else "บาทอ่อน"
     if score == 0:
