@@ -196,6 +196,15 @@ class DailyBriefTests(unittest.TestCase):
                          "22:00 น.", "54.6", "สูงกว่าคาด", "ต่ำกว่าคาด", "#กดดันบาท", "#หนุนทอง", "#กดดันดอลลาร์"):
             self.assertIn(fragment, text)
 
+    def test_release_scenarios_connect_yields_and_reverse_for_jobless_claims(self):
+        incomplete = {"above_th": "ดอลลาร์จะแข็ง", "below_th": "ดอลลาร์จะอ่อน"}
+        pmi = brief.release_scenarios({"title": "ISM Services PMI"}, incomplete)
+        claims = brief.release_scenarios({"title": "Unemployment Claims"}, incomplete)
+        self.assertIn("US10Y อาจขึ้น", pmi["above_th"])
+        self.assertIn("หนุนทอง", pmi["below_th"])
+        self.assertEqual(claims["above_th"], pmi["below_th"])
+        self.assertEqual(claims["below_th"], pmi["above_th"])
+
     def japan_source(self):
         return self.item("Japan postpones floating-rate JGB launch",
                          "Investors have already priced in BOJ rate hikes, reducing demand for the hedge.")

@@ -470,6 +470,28 @@ def upcoming_us_event(events: list[dict], now: datetime) -> dict | None:
     return min(upcoming, key=lambda event: (priority[event["impact"]], event["time"]), default=None)
 
 
+def release_scenarios(event: dict, proposed: object) -> dict:
+    keys = ("above_th", "below_th")
+    if isinstance(proposed, dict):
+        scenarios = {key: clean(proposed[key], 200) for key in keys if isinstance(proposed.get(key), str)}
+        if len(set(scenarios.values())) == 2 and all(
+            all(re.search(pattern, line, re.I) for pattern in
+                (r"อาจ|มีโอกาส|มีแนวโน้ม", r"ดอลลาร์|DXY", r"ยีลด์|ผลตอบแทน|US10Y", r"ทอง", r"บาท|USD/THB"))
+            for line in scenarios.values()
+        ):
+            try:
+                for line in scenarios.values():
+                    validate_fact_numbers(line, json.dumps(event) + " DXY US10Y USD/THB")
+                return scenarios
+            except RuntimeError:
+                pass
+    firmer = "หากตลาดเพิ่มคาดการณ์ดอกเบี้ย Fed ดอลลาร์และ US10Y อาจขึ้น กดดันทองและเงินบาท"
+    softer = "หากตลาดลดคาดการณ์ดอกเบี้ย Fed ดอลลาร์และ US10Y อาจลง หนุนทองและช่วยให้บาทแข็ง"
+    if re.search(r"unemployment|jobless claims|job cuts", event["title"], re.I):
+        return dict(zip(keys, (softer, firmer)))
+    return dict(zip(keys, (firmer, softer)))
+
+
 def summarize(news: list[dict], now: datetime) -> list[dict]:
     """Select relevant RSS items and use source-provided descriptions only; no LLM or API key."""
     relevant_terms = (
@@ -602,7 +624,9 @@ def translate_and_analyze(items: list[dict], events: list[dict], market: dict | 
         "ราคาจากแต่ละแหล่งอาจใช้คนละเวลา ห้ามใช้ราคาเช้าย้อนอธิบายสาเหตุการปิดตลาด และห้ามตีความตัวเลขคาดการณ์เป็นผลจริง. "
         "ไม่ต้องเขียนราคา ตัวเลข หรือเวลาใน outlook หรือ watch ซ้ำ เพราะโปรแกรมจะแสดงข้อมูลจริงแยกให้แล้ว. "
         "ถ้ามีรายการจับตา ให้คืน watch เป็น {\"above_th\":string,\"below_th\":string} โดยเปรียบเทียบผลจริงสูง/ต่ำกว่าคาด "
-        "อธิบายผ่าน DXY/US10Y ไปยังทองและเงินบาททั้งสองกรณี. สำหรับผู้ขอรับสวัสดิการว่างงาน ตัวเลขสูงหมายถึงแรงงานอ่อน "
+        "แต่ละกรณีต้องระบุ DXY, US10Y, ทอง และบาท พร้อมคำว่า 'อาจ' และบอกว่าตลาดต้องตีความผลออกมาอย่างไรจึงเกิดผลนั้น. "
+        "คำอธิบายในตารางประกาศให้เขียนผลที่อาจเกิดขึ้นถ้าตัวเลขสูงกว่าคาด เมื่อมีค่าคาดการณ์. "
+        "สำหรับผู้ขอรับสวัสดิการว่างงาน ตัวเลขสูงหมายถึงแรงงานอ่อน "
         "ส่วน PMI สูงโดยทั่วไปหมายถึงกิจกรรมแข็งขึ้น. ถ้าไม่มีรายการให้ละ watch ได้. เขียนกรณีละไม่เกิน 150 ตัวอักษร.\n"
         f"กรอบสำหรับวิเคราะห์กลไก (ไม่ใช่ข้อมูลข่าว):\n{framework}\n"
         f"ข่าว RSS: {json.dumps(source_items, ensure_ascii=False)}\n"
@@ -615,15 +639,7 @@ def translate_and_analyze(items: list[dict], events: list[dict], market: dict | 
         try:
             analysis = validate_analysis(items, events, facts, generated)
             if focus_event:
-                watch = generated.get("watch")
-                if not isinstance(watch, dict) or any(
-                    not isinstance(watch.get(key), str) or not re.search(r"[ก-๙]", watch[key])
-                    for key in ("above_th", "below_th")
-                ) or watch["above_th"].strip() == watch["below_th"].strip():
-                    raise RuntimeError("Give distinct Thai scenarios for above and below forecast")
-                analysis["watch"] = {key: clean(watch[key], 200) for key in ("above_th", "below_th")}
-                for scenario in analysis["watch"].values():
-                    validate_fact_numbers(scenario, json.dumps(focus_event) + " DXY US10Y USD/THB")
+                analysis["watch"] = release_scenarios(focus_event, generated.get("watch"))
             return analysis
         except RuntimeError as exc:
             if attempt:
