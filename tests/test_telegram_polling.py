@@ -80,7 +80,7 @@ class TelegramPollingTests(unittest.TestCase):
                 return_value={"USDTHB": {"last": 33.7, "pct": 0.03, "dp": 3, "unit": ""}},
             ),
             patch.object(main, "fetch_market_data_json", return_value=None),
-            patch.object(main, "compute_thb_score", return_value=None),
+            patch.object(main, "fetch_thb_score", return_value=None),
             patch.object(main, "compute_cip_fair_fixed", return_value=None),
             patch.object(main, "fetch_tfex_usd_futures_dated", return_value=None),
         ):

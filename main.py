@@ -357,61 +357,75 @@ def fetch_all() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1b) THB STRENGTH SCORE + CIP FUTURES FAIR VALUE
-# (same formulas/weights/defaults as usd/index.html's recalc()/recalcAnchors()
-#  on the usd.deepsleep456.com dashboard -- kept in sync manually, EXCEPT the
-#  Oil factor below, which is main.py-only for now: Thailand is a net oil
-#  importer, so a pricier import bill weakens THB -- same negative-correlation
-#  shape as DXY, just not yet ported to the website widget.)
+# 1b) THB MARKET PRESSURE + CIP FUTURES FAIR VALUE
 # ---------------------------------------------------------------------------
-def _clamp3(x: float) -> float:
-    return max(-3.0, min(3.0, x))
+INTRADAY_MARKET_URL = "https://usd.deepsleep456.com/api/market-context"
 
 
-def compute_thb_score(d: dict, market: dict | None) -> dict | None:
-    dxy, gold, us10y, th10y, bdi = d.get("DXY"), d.get("GOLD"), d.get("US10Y"), d.get("TH10Y"), d.get("BDI")
-    if not (dxy and gold and us10y and th10y):
+def compute_thb_score(context: dict, now: datetime | None = None) -> dict | None:
+    """Match the dashboard's intradayPressure calculation in signal-score.js."""
+    try:
+        checked = datetime.fromisoformat(context["fetched_at"])
+        quotes = context["quotes"]
+        now = (now or datetime.now(timezone.utc)).timestamp() * 1000
+        fetched = checked.timestamp() * 1000
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not isinstance(quotes, dict) or checked.tzinfo is None or not -15000 <= now - fetched < 120000:
         return None
 
-    v_dxy, v_xau, v_bdi, v_oil = 0.35, 1.0, 2.0, 1.5
-    spr_neutral, spr_scale = 1.50, 0.75
-    w = {"DXY": 0.60, "XAU": 0.17, "SPR": 0.22, "BDI": 0.10, "PMI": 0.15, "OIL": 0.10}
+    def recent_bar(symbol: str) -> dict | None:
+        quote = quotes.get(symbol)
+        bar = quote.get("intraday") if isinstance(quote, dict) else None
+        if not isinstance(bar, dict) or bar.get("mode") != "streaming":
+            return None
+        close, opened, start = (bar.get(key) for key in ("current", "open", "barStart"))
+        if not all(type(value) in (int, float) and math.isfinite(value) for value in (close, opened, start)):
+            return None
+        return bar if close > 0 and opened > 0 and -15000 <= now - start < 20 * 60000 else None
 
-    s_dxy = _clamp3(-dxy["pct"] / v_dxy) if dxy.get("pct") is not None else 0.0
-    s_xau = _clamp3(gold["pct"] / v_xau) if gold.get("pct") is not None else 0.0
-    spread = us10y["last"] - th10y["last"]
-    s_spr = _clamp3(-(spread - spr_neutral) / spr_scale)
-    s_bdi = _clamp3(bdi["pct"] / v_bdi) if (bdi and bdi.get("pct") is not None) else 0.0
+    spot = recent_bar("USDTHB")
+    if spot is None:
+        return None
+    move = math.floor((spot["current"] - spot["open"]) * 1000 + 0.5) / 1000
+    direction = "flat" if abs(move) < 0.005 else "weak" if move > 0 else "strong"
+    factors = {}
+    for symbol, label, weight in (("DXY", "DXY", 35), ("USDCNH", "USD/CNH", 35), ("USDSGD", "USD/SGD", 30)):
+        bar = recent_bar(symbol)
+        if bar is not None and bar["barStart"] == spot["barStart"]:
+            change = (bar["current"] / bar["open"] - 1) * 100
+            factors[label] = {"change": change, "points": -weight * math.tanh(change / 0.05)}
 
-    oil = d.get("USOIL")
-    s_oil = _clamp3(-oil["pct"] / v_oil) if (oil and oil.get("pct") is not None) else 0.0
+    score = sum(factor["points"] for factor in factors.values()) if len(factors) >= 2 else None
+    bias = "missing" if score is None else "strong" if score >= 15 else "weak" if score <= -15 else "flat"
+    confirmation = ("none" if bias in {"flat", "missing"} else "pending" if direction == "flat"
+                    else "aligned" if direction == bias else "conflict")
+    return {"score": score, "bias": bias, "confirmation": confirmation, "move": move, "factors": factors,
+            "bar_start": datetime.fromtimestamp(spot["barStart"] / 1000, ZoneInfo(TIMEZONE))}
 
-    s_pmi = 0.0
-    pmi = {k: (market or {}).get(f"pmi_{k}") for k in ("cn", "th", "in", "us")}
-    if all(pmi[k] and pmi[k].get("last") is not None for k in pmi):
-        cn, th, inn, us = (pmi[k]["last"] for k in ("cn", "th", "in", "us"))
-        pmi_div = 0.40 * (cn - 50) / 5 + 0.35 * (th - 50) / 5 + 0.15 * (inn - 50) / 5 - 0.10 * (us - 50) / 5
-        s_pmi = _clamp3(pmi_div)
 
-    contrib = {
-        "DXY": w["DXY"] * s_dxy,
-        "Gold": w["XAU"] * s_xau,
-        "Spread": w["SPR"] * s_spr,
-        "BDI": w["BDI"] * s_bdi,
-        "Oil": w["OIL"] * s_oil,
-        "PMI": w["PMI"] * s_pmi,
-    }
-    total = sum(contrib.values())
-    score = 100 * math.tanh(total)
-    if score >= 30:
-        verdict = "🟢 THB แข็งแรง — USD/THB bias ลง"
-    elif score <= -30:
-        verdict = "🔴 THB อ่อนแรง — USD/THB bias ขึ้น"
-    else:
-        verdict = "⚪ เป็นกลาง — สัญญาณไม่ชัด"
-    # short_verdict: sign-only (no neutral bucket) for the compact USD/THB line
-    short_verdict = "บาทแข็งค่า" if score >= 0 else "บาทอ่อนค่า"
-    return {"score": score, "verdict": verdict, "short_verdict": short_verdict, "contrib": contrib}
+def fetch_thb_score() -> dict | None:
+    try:
+        response = requests.get(INTRADAY_MARKET_URL, timeout=(4, 8), headers={"Cache-Control": "no-cache"})
+        response.raise_for_status()
+        return compute_thb_score(response.json()["context"])
+    except (requests.RequestException, KeyError, TypeError, ValueError) as error:
+        print(f"  [N/A] intraday THB score: {type(error).__name__}", file=sys.stderr)
+        return None
+
+
+def format_thb_score(reading: dict | None) -> list[str]:
+    if reading is None:
+        return ["🎯 Score 15 นาที: รอแท่ง USD/THB ที่สด"]
+    factors = reading["factors"]
+    spot = f"Spot ในแท่ง {reading['bar_start']:%H:%M} น. {reading['move']:+.3f} บาท"
+    if reading["score"] is None:
+        return [f"🎯 Score 15 นาที: ปัจจัยสด {len(factors)}/3 ยังไม่พอ", f"   ⤷ {spot}"]
+    pressure = {"strong": "แรงเอนทางบาทแข็ง", "weak": "แรงเอนทางบาทอ่อน", "flat": "แรงตลาดยังไม่ชัด"}[reading["bias"]]
+    confirmation = {"aligned": "Spot สอดคล้อง", "conflict": "Spot สวนทาง", "pending": "รอ Spot ยืนยัน", "none": ""}[reading["confirmation"]]
+    detail = " · ".join(f"{label} {factor['points']:+.1f}" for label, factor in factors.items())
+    return [f"🎯 Score 15 นาที {reading['score']:+.1f} · {pressure} · {len(factors)}/3",
+            f"   ⤷ {detail}", "   ⤷ " + " · ".join(filter(None, (spot, confirmation)))]
 
 
 # TFEX USD futures list quarterly (Mar/Jun/Sep/Dec) -- same approximation as
@@ -604,7 +618,7 @@ def compute_trade_signal(score: dict | None, market: dict | None, cip: dict | No
     futures), instead of leaving the reader to reconcile them by eye.
 
     Each input votes LONG or SHORT USD/THB (abstains if neutral/unavailable):
-      - Score >= +15 -> THB strengthening -> SHORT; <= -15 -> LONG
+      - 15-minute market pressure votes only when spot confirms its direction
       - EMA20/50: uptrend -> LONG; downtrend -> SHORT
       - Basis: futures RICH (>fair by threshold) -> SHORT (expect reversion
         down); CHEAP -> LONG
@@ -612,10 +626,10 @@ def compute_trade_signal(score: dict | None, market: dict | None, cip: dict | No
     votes = []
     reasons = []
 
-    if score and abs(score["score"]) >= 15:
+    if score and score["confirmation"] == "aligned":
         d_ = "SHORT" if score["score"] > 0 else "LONG"
         votes.append(d_)
-        reasons.append(f"Score {d_}")
+        reasons.append(f"Score 15 นาที {d_}")
 
     trend = (market or {}).get("usdthb_trend")
     if trend:
@@ -660,20 +674,14 @@ def _line(name: str, data: dict | None, label: str) -> str:
 
 def format_message(d: dict, market: dict | None) -> str:
     now = format_th_timestamp()
-    score = compute_thb_score(d, market)
-    score_line = f"🎯 Score {score['score']:+.0f} {score['short_verdict']}" if score else "🎯 Score N/A ⚠️"
+    score = fetch_thb_score()
 
     lines = [
         f"📊 Macro Summary — {now} (TH)",
         "",
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
-        score_line,
+        *format_thb_score(score),
     ]
-    if score:
-        breakdown = "  ".join(
-            f"{k} {v:+.2f}" for k, v in score["contrib"].items() if k != "PMI"
-        )
-        lines.append(f"   ⤷ {breakdown}")
 
     # USDZ26 (Dec 2026) — current contract
     cip_z = compute_cip_fair_fixed(d, market, 12)
@@ -904,18 +912,14 @@ def job() -> bool | None:
 def format_usdz26_message(d: dict, market: dict | None) -> str:
     """USDZ26-focused macro summary (Dec 2026 futures)."""
     now = format_th_timestamp()
-    score = compute_thb_score(d, market)
-    score_line = f"🎯 Score {score['score']:+.0f} {score['short_verdict']}" if score else "🎯 Score N/A ⚠️"
+    score = fetch_thb_score()
 
     lines = [
         f"📊 Macro Summary (USDZ26) — {now} (TH)",
         "",
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
-        score_line,
+        *format_thb_score(score),
     ]
-    if score:
-        breakdown = "  ".join(f"{k} {v:+.2f}" for k, v in score["contrib"].items())
-        lines.append(f"   ⤷ {breakdown}")
 
     # USDZ26 (Dec 2026) - focus
     cip_z = compute_cip_fair_fixed(d, market, 12)
@@ -939,7 +943,7 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
     lines.append(format_trend_line(market))
     lines += [
         _line("DXY", d.get("DXY"), "💵 DXY"),
-        _line("GOLD", d.get("GOLD"), "🥇 Gold"),
+        _line("GOLD", d.get("GOLD"), "🥇 Gold Futures (GC=F)"),
         _line("US10Y", d.get("US10Y"), "🇺🇸 US10Y"),
         _line("TH10Y", d.get("TH10Y"), "🇹🇭 TH10Y"),
         _line("BDI", d.get("BDI"), "🚢 BDI"),
@@ -1016,12 +1020,12 @@ def format_usd_futures() -> str:
         print(f"[usd cmd] fetched {len([v for v in data.values() if v])} assets, market={'ok' if market else 'failed'}", file=sys.stdout, flush=True)
 
         # Calculate score
-        score = compute_thb_score(data, market)
-        score_line = f"Score {score['score']:+.0f} {score['short_verdict']}" if score else "Score N/A"
+        score = fetch_thb_score()
 
         lines = [
-            f"📊 USD Futures — {format_th_timestamp()} (TH) {score_line}",
+            f"📊 USD Futures — {format_th_timestamp()} (TH)",
             _line("USDTHB", data.get("USDTHB"), "💱 USD/THB"),
+            *format_thb_score(score),
         ]
 
         # USDZ26 (Dec 2026) - current contract
