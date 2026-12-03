@@ -8,8 +8,9 @@ import main
 class MacroFormatTests(TestCase):
     def test_summary_uses_compact_usdz26_line_and_shows_spot_conflict(self):
         score = {
-            "score": -19.5, "bias": "weak", "confirmation": "conflict", "move": -0.009,
-            "factors": {"DXY": {"points": -16.4}, "USD/CNH": {"points": -3.1}},
+            "score": -39.5, "bias": "weak", "factor_state": "agreed", "confirmation": "conflict",
+            "spot": 33.4, "direction": "strong", "move": -0.009,
+            "factors": {"DXY": {"change": 0.026}, "USD/CNH": {"change": 0.015}},
             "bar_start": datetime(2026, 10, 7, 21, 45),
         }
         futures = {
@@ -34,9 +35,9 @@ class MacroFormatTests(TestCase):
         self.assertIn("USDZ26 (Real/Fair): 33.4100 / 33.4910 🔴▼-0.03%", message)
         self.assertIn("USDH27 (Real/Fair): 33.4100 / 33.2684 🟢▲premium 0.14", message)
         self.assertNotIn("มูลค่ายุติธรรม:", message)
-        self.assertIn("Score 15 นาที -19.5 · แรงเอนทางบาทอ่อน · 2/2", message)
-        self.assertIn("DXY -16.4 · USD/CNH -3.1", message)
-        self.assertIn("Spot ในแท่ง 21:45 น. -0.009 บาท · Spot สวนทาง", message)
+        self.assertIn("USD/THB 15 นาที · บาทแข็ง · 33.400 (-0.009 บาท) · แท่งเริ่ม 21:45 น.", message)
+        self.assertIn("สองปัจจัยสวนทางกับ Spot · DXY +0.026% · USD/CNH +0.015%", message)
+        self.assertNotIn("-39.5", message)
 
     def test_usdh27_comparison_uses_price_gap_not_daily_change(self):
         for fair, expected in (
@@ -72,18 +73,29 @@ class MacroFormatTests(TestCase):
         self.assertEqual(reading["move"], 0.020)
         self.assertIsNone(main.compute_thb_score(data, now + timedelta(minutes=2)))
 
-        data["quotes"]["USDCNH"]["intraday"].update(barStart=start, current=34)
+        data["quotes"]["USDCNH"]["intraday"].update(barStart=start, current=34.017)
         reading = main.compute_thb_score(data, now)
-        self.assertAlmostEqual(reading["score"], -38.079708, places=5)
+        self.assertAlmostEqual(reading["score"], -76.159416, places=5)
         self.assertEqual(reading["confirmation"], "aligned")
-        self.assertIn("Score 15 นาที LONG", main.compute_trade_signal(reading, {"usdthb_trend": {"direction": "up"}}, None, None))
+        self.assertIn("Spot และปัจจัย 15 นาที LONG", main.compute_trade_signal(reading, {"usdthb_trend": {"direction": "up"}}, None, None))
 
         data["quotes"]["USDTHB"]["intraday"] = {**bar, "current": 33.98}
         reading = main.compute_thb_score(data, now)
         self.assertEqual(reading["confirmation"], "conflict")
         self.assertIsNone(main.compute_trade_signal(reading, {"usdthb_trend": {"direction": "up"}}, None, None))
 
-        data["quotes"]["DXY"]["intraday"]["current"] = 100
+        data["quotes"]["DXY"]["intraday"]["current"] = 99.7
+        data["quotes"]["USDCNH"]["intraday"]["current"] = 34.0051
         reading = main.compute_thb_score(data, now)
         self.assertEqual(reading["bias"], "flat")
-        self.assertIn("แรงตลาดยังไม่ชัด", main.format_thb_score(reading)[0])
+        self.assertGreater(reading["score"], 15)
+        self.assertIn("สองปัจจัยไปคนละทาง", main.format_thb_score(reading)[1])
+
+        data["quotes"]["DXY"]["intraday"]["current"] = 100.005
+        reading = main.compute_thb_score(data, now)
+        self.assertIn("ปัจจัยขยับไม่ครบตามเกณฑ์", main.format_thb_score(reading)[1])
+        data["quotes"]["DXY"]["intraday"]["current"] = 100.05
+        data["quotes"]["USDTHB"]["intraday"]["current"] = 34.003
+        reading = main.compute_thb_score(data, now)
+        self.assertIn("บาททรงตัว", main.format_thb_score(reading)[0])
+        self.assertIn("สองปัจจัยเอนทางบาทอ่อน · รอ Spot ขยับ", main.format_thb_score(reading)[1])

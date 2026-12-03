@@ -397,10 +397,14 @@ def compute_thb_score(context: dict, now: datetime | None = None) -> dict | None
             factors[label] = {"change": change, "points": -50 * math.tanh(change / 0.05)}
 
     score = sum(factor["points"] for factor in factors.values()) if len(factors) == 2 else None
-    bias = "missing" if score is None else "strong" if score >= 15 else "weak" if score <= -15 else "flat"
+    sides = ["strong" if f["change"] <= -0.01 else "weak" if f["change"] >= 0.01 else "flat" for f in factors.values()]
+    both_moving = len(sides) == 2 and "flat" not in sides
+    bias = "missing" if len(sides) != 2 else sides[0] if both_moving and sides[0] == sides[1] else "flat"
+    factor_state = "missing" if bias == "missing" else "quiet" if not both_moving else "mixed" if bias == "flat" else "agreed"
     confirmation = ("none" if bias in {"flat", "missing"} else "pending" if direction == "flat"
                     else "aligned" if direction == bias else "conflict")
-    return {"score": score, "bias": bias, "confirmation": confirmation, "move": move, "factors": factors,
+    return {"score": score, "bias": bias, "factor_state": factor_state, "confirmation": confirmation,
+            "spot": spot["current"], "direction": direction, "move": move, "factors": factors,
             "bar_start": datetime.fromtimestamp(spot["barStart"] / 1000, ZoneInfo(TIMEZONE))}
 
 
@@ -416,16 +420,22 @@ def fetch_thb_score() -> dict | None:
 
 def format_thb_score(reading: dict | None) -> list[str]:
     if reading is None:
-        return ["🎯 Score 15 นาที: รอแท่ง USD/THB ที่สด"]
+        return ["💱 USD/THB 15 นาที: รอข้อมูล Spot สด"]
     factors = reading["factors"]
-    spot = f"Spot ในแท่ง {reading['bar_start']:%H:%M} น. {reading['move']:+.3f} บาท"
-    if reading["score"] is None:
-        return [f"🎯 Score 15 นาที: ปัจจัยสด {len(factors)}/2 ยังไม่พอ", f"   ⤷ {spot}"]
-    pressure = {"strong": "แรงเอนทางบาทแข็ง", "weak": "แรงเอนทางบาทอ่อน", "flat": "แรงตลาดยังไม่ชัด"}[reading["bias"]]
-    confirmation = {"aligned": "Spot สอดคล้อง", "conflict": "Spot สวนทาง", "pending": "รอ Spot ยืนยัน", "none": ""}[reading["confirmation"]]
-    detail = " · ".join(f"{label} {factor['points']:+.1f}" for label, factor in factors.items())
-    return [f"🎯 Score 15 นาที {reading['score']:+.1f} · {pressure} · {len(factors)}/2",
-            f"   ⤷ {detail}", "   ⤷ " + " · ".join(filter(None, (spot, confirmation)))]
+    direction = {"strong": "บาทแข็ง", "weak": "บาทอ่อน", "flat": "บาททรงตัว"}[reading["direction"]]
+    line = (f"💱 USD/THB 15 นาที · {direction} · {reading['spot']:.3f} "
+            f"({reading['move']:+.3f} บาท) · แท่งเริ่ม {reading['bar_start']:%H:%M} น.")
+    confirmation = reading["confirmation"]
+    if confirmation == "pending":
+        toward = "บาทแข็ง" if reading["bias"] == "strong" else "บาทอ่อน"
+        context = f"สองปัจจัยเอนทาง{toward} · รอ Spot ขยับ"
+    elif confirmation in {"aligned", "conflict"}:
+        context = "สองปัจจัยสอดคล้องกับ Spot" if confirmation == "aligned" else "สองปัจจัยสวนทางกับ Spot"
+    else:
+        context = {"missing": f"ปัจจัยสด {len(factors)}/2", "quiet": "ปัจจัยขยับไม่ครบตามเกณฑ์",
+                   "mixed": "สองปัจจัยไปคนละทาง"}[reading["factor_state"]]
+    detail = " · ".join(f"{label} {factor['change']:+.3f}%" for label, factor in factors.items())
+    return [line, "   ⤷ " + " · ".join(filter(None, (context, detail)))]
 
 
 # TFEX USD futures list quarterly (Mar/Jun/Sep/Dec) -- same approximation as
@@ -629,7 +639,7 @@ def compute_trade_signal(score: dict | None, market: dict | None, cip: dict | No
     if score and score["confirmation"] == "aligned":
         d_ = "SHORT" if score["score"] > 0 else "LONG"
         votes.append(d_)
-        reasons.append(f"Score 15 นาที {d_}")
+        reasons.append(f"Spot และปัจจัย 15 นาที {d_}")
 
     trend = (market or {}).get("usdthb_trend")
     if trend:
