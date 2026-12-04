@@ -10,7 +10,9 @@ import argparse
 import base64
 from contextlib import contextmanager
 import json
+import math
 import os
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -202,6 +204,21 @@ def deliver(text):
     return {"status": "uncertain", "reason": "Telegram did not confirm acceptance or rejection"}
 
 
+def annotate_score_change(text, previous):
+    match = re.search(r"(?m)^🌐 Macro Score: ([+-]?\d+(?:\.\d+)?) · [^\r\n]+$", text)
+    if not match:
+        return text, None
+    score = float(match.group(1))
+    if not math.isfinite(score) or not -100 <= score <= 100:
+        return text, None
+    if type(previous) not in (int, float) or not math.isfinite(previous) or not -100 <= previous <= 100:
+        return text, score
+    delta = round(score - previous, 2)
+    arrow = "▼" if delta < 0 else "▲" if delta > 0 else "="
+    change = f"\n{arrow} {delta:+z.2f} จุดจากรอบก่อน"
+    return text[:match.end()] + change + text[match.end():], score
+
+
 def tick(store, *, now_fn=thai_now, builder=build_summary, sender=deliver, preview=False):
     now = now_fn().astimezone(ZoneInfo(TIMEZONE))
     day_date, slot, _ = due_context(now)
@@ -250,6 +267,9 @@ def tick(store, *, now_fn=thai_now, builder=build_summary, sender=deliver, previ
     revision = store.save(state, revision)
     try:
         text = builder()
+        text, macro_score = annotate_score_change(text, state.get("last_macro_score"))
+        if len(text) > 4096:
+            raise ValueError("Telegram message exceeds size limit after score comparison")
     except Exception as error:
         entry.update(status="retry" if attempt < MAX_ATTEMPTS else "failed",
                      retry_at=now_fn().timestamp() + 60 * attempt,
@@ -273,6 +293,7 @@ def tick(store, *, now_fn=thai_now, builder=build_summary, sender=deliver, previ
     if result["status"] == "sent":
         entry["covers_after"] = day["covered_through"]
         day["covered_through"] = slot
+        state["last_macro_score"] = macro_score
     elif result["status"] == "retry":
         entry["retry_at"] = now_fn().timestamp() + max(60 * attempt, result.get("retry_after", 60))
         if attempt >= MAX_ATTEMPTS:

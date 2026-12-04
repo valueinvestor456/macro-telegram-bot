@@ -10,6 +10,18 @@ import requests
 import macro_scheduler as scheduler
 
 
+class ScoreChangeTests(TestCase):
+    def test_delta_sign_and_first_sample(self):
+        message = "🌐 Macro Score: -54.15 · บาทอ่อน\nUSD/THB: 34.04"
+        for previous, expected in ((-51.85, "▼ -2.30"), (-56.45, "▲ +2.30"), (-54.15, "= +0.00")):
+            text, score = scheduler.annotate_score_change(message, previous)
+            self.assertIn(expected + " จุดจากรอบก่อน", text)
+            self.assertEqual(score, -54.15)
+            self.assertTrue(text.endswith("USD/THB: 34.04"))
+        self.assertEqual(scheduler.annotate_score_change(message, None), (message, -54.15))
+        self.assertEqual(scheduler.annotate_score_change("🌐 Macro Score: N/A · รอข้อมูล", -54.15)[1], None)
+
+
 class Store:
     def __init__(self):
         self.state = scheduler.empty_state()
@@ -35,6 +47,22 @@ class MacroSchedulerTests(TestCase):
 
     def tick(self, **kwargs):
         return scheduler.tick(self.store, now_fn=lambda: self.now, builder=self.builder, sender=self.sender, **kwargs)
+
+    def test_score_baseline_only_advances_after_confirmed_delivery(self):
+        self.builder.return_value = "🌐 Macro Score: -51.85 · บาทอ่อน"
+        self.assertEqual(self.tick(), "sent")
+        self.assertEqual(self.store.state["last_macro_score"], -51.85)
+        self.now = self.now.replace(hour=12, minute=0)
+        self.builder.return_value = "🌐 Macro Score: -54.15 · บาทอ่อน"
+        self.sender.return_value = {"status": "failed"}
+        self.assertEqual(self.tick(), "failed")
+        self.assertEqual(self.store.state["last_macro_score"], -51.85)
+        self.now = self.now.replace(hour=13)
+        self.builder.return_value = "🌐 Macro Score: -55.15 · บาทอ่อน"
+        self.sender.return_value = {"status": "sent", "message_id": 125}
+        self.assertEqual(self.tick(), "sent")
+        self.assertIn("▼ -3.30 จุดจากรอบก่อน", self.sender.call_args.args[0])
+        self.assertEqual(self.store.state["last_macro_score"], -55.15)
 
     def test_late_wakeup_coalesces_missed_rounds_and_restart_does_not_duplicate(self):
         self.assertEqual(self.tick(), "sent")
