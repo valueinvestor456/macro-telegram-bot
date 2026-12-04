@@ -37,7 +37,7 @@ class MacroFormatTests(TestCase):
         self.assertNotIn("มูลค่ายุติธรรม:", message)
         self.assertNotIn("USD/THB 15 นาที", message)
         self.assertNotIn("Spot 15m", message)
-        self.assertEqual(message.splitlines()[1], "🌐 Macro Score · แบบจำลองเสริม: -63.54 · บาทอ่อน · สูตรอยู่ระหว่างทดสอบ")
+        self.assertEqual(message.splitlines()[1], "🌐 Macro Score: -63.54 · บาทอ่อน")
         self.assertEqual(message.splitlines()[-2], "📌 สัญญาณ: 🟢 LONG USD/THB (เห็นตรงกัน 2/2: Score LONG, Trend LONG)")
 
     def test_trade_signal_supports_short_and_requires_two_directional_votes(self):

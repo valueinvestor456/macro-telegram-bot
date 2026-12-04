@@ -689,9 +689,9 @@ def intraday_score_side(reading: dict | None) -> str:
 def format_intraday_macro_score(reading: dict | None) -> str:
     side = intraday_score_side(reading)
     if side == "N/A":
-        return "🌐 Macro Score · แบบจำลองเสริม: N/A · รอข้อมูล"
+        return "🌐 Macro Score: N/A · รอข้อมูล"
     direction = "บาทแข็ง" if reading["score"] >= 30 else "บาทอ่อน" if reading["score"] <= -30 else "เป็นกลาง"
-    return f"🌐 Macro Score · แบบจำลองเสริม: {reading['score']:+z.2f} · {direction} · สูตรอยู่ระหว่างทดสอบ"
+    return f"🌐 Macro Score: {reading['score']:+z.2f} · {direction}"
 
 
 def format_trade_signal(reading: dict | None, market: dict | None) -> str:
