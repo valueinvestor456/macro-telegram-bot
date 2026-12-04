@@ -390,50 +390,25 @@ def fetch_all() -> dict:
 # 1b) THB MARKET PRESSURE + CIP FUTURES FAIR VALUE
 # ---------------------------------------------------------------------------
 def compute_thb_score(context: dict, now: datetime | None = None) -> dict | None:
-    """Match the dashboard's intradayPressure calculation in signal-score.js."""
+    """Five-factor supplementary score using the dashboard's default parameters."""
     try:
         checked = datetime.fromisoformat(context["fetched_at"])
-        quotes = context["quotes"]
-        now = (now or datetime.now(timezone.utc)).timestamp() * 1000
-        fetched = checked.timestamp() * 1000
+        current = now or datetime.now(timezone.utc)
+        if checked.tzinfo is None or not -15 <= (current - checked).total_seconds() < 120:
+            return None
+        c = context["macro"]["contributions"]
+        factors = {key: c[key] for key in ("Gold", "Spread", "BDI", "PMI")}
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in factors.values()):
+            return None
+        change = context.get("quotes", {}).get("OIL", {}).get("change")
+        factors["Oil"] = (0.10 * max(-3, min(3, -change / 2))
+                          if type(change) in (int, float) and math.isfinite(change) else 0)
+        score = 100 * math.tanh(sum(factors.values()))
     except (KeyError, TypeError, ValueError):
         return None
-    if not isinstance(quotes, dict) or checked.tzinfo is None or not -15000 <= now - fetched < 120000:
-        return None
-
-    def recent_bar(symbol: str) -> dict | None:
-        quote = quotes.get(symbol)
-        bar = quote.get("intraday") if isinstance(quote, dict) else None
-        if not isinstance(bar, dict) or bar.get("mode") != "streaming":
-            return None
-        close, opened, start = (bar.get(key) for key in ("current", "open", "barStart"))
-        if not all(type(value) in (int, float) and math.isfinite(value) for value in (close, opened, start)):
-            return None
-        return bar if close > 0 and opened > 0 and -15000 <= now - start < 20 * 60000 else None
-
-    spot = recent_bar("USDTHB")
-    if spot is None:
-        return None
-    move = math.floor((spot["current"] - spot["open"]) * 1000 + 0.5) / 1000
-    direction = "flat" if abs(move) < 0.005 else "weak" if move > 0 else "strong"
-    factors = {}
-    for symbol, label in (("DXY", "DXY"), ("USDCNH", "USD/CNH")):
-        bar = recent_bar(symbol)
-        if bar is not None and bar["barStart"] == spot["barStart"]:
-            change = (bar["current"] / bar["open"] - 1) * 100
-            factors[label] = {"change": change, "points": -50 * math.tanh(change / 0.05)}
-
-    score = sum(factor["points"] for factor in factors.values()) if len(factors) == 2 else None
-    sides = ["strong" if f["change"] <= -0.01 else "weak" if f["change"] >= 0.01 else "flat" for f in factors.values()]
-    both_moving = len(sides) == 2 and "flat" not in sides
-    bias = "missing" if len(sides) != 2 else sides[0] if both_moving and sides[0] == sides[1] else "flat"
-    factor_state = "missing" if bias == "missing" else "quiet" if not both_moving else "mixed" if bias == "flat" else "agreed"
-    confirmation = ("none" if bias in {"flat", "missing"} else "pending" if direction == "flat"
-                    else "aligned" if direction == bias else "conflict")
-    setup = closed_setup([spot, recent_bar("DXY"), recent_bar("USDCNH")], spot["barStart"], now)
-    return {"score": score, "setup": setup, "bias": bias, "factor_state": factor_state, "confirmation": confirmation,
-            "spot": spot["current"], "direction": direction, "move": move, "factors": factors,
-            "bar_start": datetime.fromtimestamp(spot["barStart"] / 1000, ZoneInfo(TIMEZONE))}
+    bias = "strong" if score >= 30 else "weak" if score <= -30 else "flat"
+    return {"score": score, "bias": bias, "confirmation": "aligned" if bias != "flat" else "none",
+            "factors": factors, "bar_start": checked, "model": "supplement-5"}
 
 
 def fetch_thb_score() -> dict | None:
@@ -448,7 +423,10 @@ def fetch_thb_score() -> dict | None:
 
 def format_thb_score(reading: dict | None) -> list[str]:
     if reading is None:
-        return ["💱 USD/THB 15 นาที: รอข้อมูล Spot สด"]
+        return ["🌐 แบบจำลองเสริม: รอข้อมูล"]
+    if reading.get("model") == "supplement-5":
+        detail = " · ".join(f"{key} {value:+.2f}" for key, value in reading["factors"].items())
+        return [format_intraday_macro_score(reading), "   ⤷ " + detail]
     factors = reading["factors"]
     direction = {"strong": "บาทแข็ง", "weak": "บาทอ่อน", "flat": "บาททรงตัว"}[reading["direction"]]
     line = (f"💱 USD/THB 15 นาที · {direction} · {reading['spot']:.3f} "
@@ -711,8 +689,9 @@ def intraday_score_side(reading: dict | None) -> str:
 def format_intraday_macro_score(reading: dict | None) -> str:
     side = intraday_score_side(reading)
     if side == "N/A":
-        return "🌐 Macro Score 15m: N/A · รอข้อมูลสด"
-    return f"🌐 Macro Score 15m: {reading['score']:+z.2f} · {side}"
+        return "🌐 Macro Score · แบบจำลองเสริม: N/A · รอข้อมูล"
+    direction = "บาทแข็ง" if reading["score"] >= 30 else "บาทอ่อน" if reading["score"] <= -30 else "เป็นกลาง"
+    return f"🌐 Macro Score · แบบจำลองเสริม: {reading['score']:+z.2f} · {direction} · สูตรอยู่ระหว่างทดสอบ"
 
 
 def format_trade_signal(reading: dict | None, market: dict | None) -> str:

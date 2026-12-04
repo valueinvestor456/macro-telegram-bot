@@ -37,7 +37,7 @@ class MacroFormatTests(TestCase):
         self.assertNotIn("มูลค่ายุติธรรม:", message)
         self.assertNotIn("USD/THB 15 นาที", message)
         self.assertNotIn("Spot 15m", message)
-        self.assertEqual(message.splitlines()[1], "🌐 Macro Score 15m: -63.54 · LONG")
+        self.assertEqual(message.splitlines()[1], "🌐 Macro Score · แบบจำลองเสริม: -63.54 · บาทอ่อน · สูตรอยู่ระหว่างทดสอบ")
         self.assertEqual(message.splitlines()[-2], "📌 สัญญาณ: 🟢 LONG USD/THB (เห็นตรงกัน 2/2: Score LONG, Trend LONG)")
 
     def test_trade_signal_supports_short_and_requires_two_directional_votes(self):
@@ -71,43 +71,17 @@ class MacroFormatTests(TestCase):
                 line = next(line for line in message.splitlines() if line.startswith("USDH27"))
                 self.assertEqual(line, f"USDH27 (Real/Fair): 33.09 / {expected}")
 
-    def test_score_excludes_mismatched_or_delayed_bars_and_abstains_with_one_factor(self):
-        now = datetime(2026, 12, 3, 1, 3, tzinfo=timezone.utc)
-        start = (now - timedelta(minutes=3)).timestamp() * 1000
-        bar = {"current": 34.02, "open": 34, "barStart": start, "mode": "streaming"}
-        data = {"fetched_at": now.isoformat(), "quotes": {
-            "USDTHB": {"intraday": bar, "change": 0.9},
-            "DXY": {"intraday": {**bar, "open": 100, "current": 100.05}},
-            "USDCNH": {"intraday": {**bar, "barStart": start - 900000}},
-            "USDSGD": {"intraday": {**bar, "current": 1.50, "open": 1.35}},
-        }}
+    def test_supplement_uses_five_factors_and_checks_feed_age(self):
+        import math
+        now = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)
+        data = {"fetched_at": now.isoformat(), "quotes": {"OIL": {"change": -4}},
+                "macro": {"contributions": {"DXY": 99, "Gold": -.37, "Spread": -.49,
+                                             "BDI": .14, "PMI": .09}}}
         reading = main.compute_thb_score(data, now)
-        self.assertEqual(len(reading["factors"]), 1)
-        self.assertIsNone(reading["score"])
-        self.assertEqual(reading["move"], 0.020)
+        self.assertAlmostEqual(reading["score"], 100 * math.tanh(-.43))
+        self.assertEqual(len(reading["factors"]), 5)
+        self.assertEqual(reading["bias"], "weak")
+        self.assertEqual(len(main.format_thb_score(reading)), 2)
         self.assertIsNone(main.compute_thb_score(data, now + timedelta(minutes=2)))
-
-        data["quotes"]["USDCNH"]["intraday"].update(barStart=start, current=34.017)
-        reading = main.compute_thb_score(data, now)
-        self.assertAlmostEqual(reading["score"], -76.159416, places=5)
-        self.assertEqual(reading["confirmation"], "aligned")
-
-        data["quotes"]["USDTHB"]["intraday"] = {**bar, "current": 33.98}
-        reading = main.compute_thb_score(data, now)
-        self.assertEqual(reading["confirmation"], "conflict")
-
-        data["quotes"]["DXY"]["intraday"]["current"] = 99.7
-        data["quotes"]["USDCNH"]["intraday"]["current"] = 34.0051
-        reading = main.compute_thb_score(data, now)
-        self.assertEqual(reading["bias"], "flat")
-        self.assertGreater(reading["score"], 15)
-        self.assertIn("สองปัจจัยไปคนละทาง", main.format_thb_score(reading)[1])
-
-        data["quotes"]["DXY"]["intraday"]["current"] = 100.005
-        reading = main.compute_thb_score(data, now)
-        self.assertIn("ปัจจัยขยับไม่ครบตามเกณฑ์", main.format_thb_score(reading)[1])
-        data["quotes"]["DXY"]["intraday"]["current"] = 100.05
-        data["quotes"]["USDTHB"]["intraday"]["current"] = 34.003
-        reading = main.compute_thb_score(data, now)
-        self.assertIn("บาททรงตัว", main.format_thb_score(reading)[0])
-        self.assertIn("สองปัจจัยเอนทางบาทอ่อน · รอ Spot ขยับ", main.format_thb_score(reading)[1])
+        del data["macro"]["contributions"]["PMI"]
+        self.assertIsNone(main.compute_thb_score(data, now))
