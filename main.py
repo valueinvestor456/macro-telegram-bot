@@ -674,6 +674,21 @@ def _line(name: str, data: dict | None, label: str) -> str:
     val = f"{data['last']:,.{min(data['dp'], 2)}f}{data['unit']}"
     if data["pct"] is None:
         return f"{label}: {val}"
+    if name in ("USDTHB", "US10Y", "TH10Y"):
+        if name == "TH10Y":
+            # Trading Economics bond pch is a percentage-point change.
+            change = data["pct"] * 100
+        else:
+            # Yahoo returns a relative percentage, including for yield levels.
+            if data["pct"] <= -100:
+                return f"{label}: {val}"
+            change = data["last"] - data["last"] / (1 + data["pct"] / 100)
+            if name == "US10Y":
+                change *= 100
+        decimals, unit = (2, "บาท") if name == "USDTHB" else (1, "bp")
+        change = round(change, decimals)
+        arrow = "🟢" if change > 0 else "🔴" if change < 0 else "⚪"
+        return f"{label}: {val}  {arrow} {change:+z.{decimals}f} {unit}"
     arrow = "🟢" if data["pct"] > 0 else "🔴" if data["pct"] < 0 else "⚪"
     return f"{label}: {val}  {arrow} {data['pct']:+.2f}%"
 
@@ -746,7 +761,7 @@ def format_message(d: dict, market: dict | None) -> str:
     us, th = d.get("US10Y"), d.get("TH10Y")
     if us and th:
         spread = us["last"] - th["last"]
-        lines.append(f"↔️ US−TH: {spread:+.2f}%")
+        lines.append(f"↔️ US−TH: {spread * 100:+.0f} bp")
         if spread > 2.0:
             lines.append("🔴 เสี่ยงเงินไหลออก")
 
@@ -967,7 +982,7 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
     us, th = d.get("US10Y"), d.get("TH10Y")
     if us and th:
         spread = us["last"] - th["last"]
-        lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
+        lines.append(f"↔️ Spread US−TH: {spread * 100:+.0f} bp {'🔴 (outflow risk)' if spread > 2.0 else ''}")
 
     lines.append(format_trade_signal(score, market))
 

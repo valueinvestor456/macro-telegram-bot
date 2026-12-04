@@ -6,6 +6,19 @@ import main
 
 
 class MacroFormatTests(TestCase):
+    def test_fx_and_yield_changes_use_price_points_and_bp(self):
+        def quote(last, pct, unit=""):
+            return {"last": last, "pct": pct, "unit": unit, "dp": 3}
+        self.assertEqual(main._line("USDTHB", quote(34.04, .09), "USD/THB"),
+                         "USD/THB: 34.04  🟢 +0.03 บาท")
+        self.assertEqual(main._line("US10Y", quote(5.08, (5.08 / 5.05 - 1) * 100, "%"), "US10Y"),
+                         "US10Y: 5.08%  🟢 +3.0 bp")
+        self.assertEqual(main._line("TH10Y", quote(1.91, .01, "%"), "TH10Y"),
+                         "TH10Y: 1.91%  🟢 +1.0 bp")
+        self.assertIn("⚪ +0.0 bp", main._line("TH10Y", quote(1.91, 0, "%"), "TH10Y"))
+        self.assertIn("🔴 -1.0 bp", main._line("TH10Y", quote(1.91, -.01, "%"), "TH10Y"))
+        self.assertEqual(main._line("US10Y", quote(5.08, None, "%"), "US10Y"), "US10Y: 5.08%")
+
     def test_summary_uses_compact_futures_lines_and_closes_with_the_agreed_signal(self):
         market = {"usdthb_trend": {"ema20": 33.7, "ema50": 33.5}}
         futures = {
