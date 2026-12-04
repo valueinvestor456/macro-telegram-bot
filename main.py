@@ -725,8 +725,7 @@ def format_message(d: dict, market: dict | None) -> str:
         live = fetch_tfex_usd_futures_dated(symbol)
         price = f"{live['price']:.2f}" if live else "N/A"
         fair = f"{cip['fair']:.2f}" if cip else "N/A"
-        change = f" ({live['pct']:+.2f}%)" if live and symbol == "USDZ26" else ""
-        lines.extend(["", f"📄 {symbol}", f"จริง {price}{change}", f"ยุติธรรม {fair}"])
+        lines.extend(["", f"📄 {symbol}", f"จริง {price}", f"ยุติธรรม {fair}"])
         if live and cip:
             basis = live["price"] - cip["fair"]
             verdict = ("🔴 แพงกว่า" if basis > FUT_BASIS_THRESHOLD else

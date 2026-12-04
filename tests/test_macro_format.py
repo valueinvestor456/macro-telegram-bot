@@ -29,7 +29,8 @@ class MacroFormatTests(TestCase):
             message = main.format_message(spot, market)
             fetch_score.assert_called_once()
 
-        self.assertIn("📄 USDZ26\nจริง 33.41 (-0.03%)\nยุติธรรม 33.49", message)
+        self.assertIn("📄 USDZ26\nจริง 33.41\nยุติธรรม 33.49", message)
+        self.assertNotIn("(-0.03%)", message)
         self.assertIn("📄 USDH27\nจริง 33.41\nยุติธรรม 33.27", message)
         self.assertIn("ส่วนต่าง -0.08 · 🟢 ถูกกว่า", message)
         self.assertIn("USD/THB: 33.92 ", message)
@@ -70,8 +71,7 @@ class MacroFormatTests(TestCase):
             ):
                 message = main.format_message({}, None)
                 self.assertIn(f"📄 USDH27\nจริง 33.09\n{expected}", message)
-                h27_block = message.split("📄 USDH27\n", 1)[1].split("\n\n", 1)[0]
-                self.assertNotIn("(+0.15%)", h27_block)
+                self.assertNotIn("(+0.15%)", message)
 
     def test_supplement_uses_five_factors_and_checks_feed_age(self):
         import math
