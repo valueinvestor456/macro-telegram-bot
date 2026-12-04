@@ -29,16 +29,17 @@ class MacroFormatTests(TestCase):
             message = main.format_message(spot, market)
             fetch_score.assert_called_once()
 
-        self.assertIn("USDZ26 (Real/Fair): 33.41 / 33.49 🔴▼-0.03%", message)
-        self.assertIn("USDH27 (Real/Fair): 33.41 / 33.27 🟢▲premium 0.14", message)
-        self.assertIn("Basis: -0.08 THB", message)
+        self.assertIn("📄 USDZ26\nจริง 33.41 (-0.03%)\nยุติธรรม 33.49", message)
+        self.assertIn("📄 USDH27\nจริง 33.41\nยุติธรรม 33.27", message)
+        self.assertIn("ส่วนต่าง -0.08 · 🟢 ถูกกว่า", message)
         self.assertIn("USD/THB: 33.92 ", message)
         self.assertIn("EMA20 33.70 > EMA50 33.50", message)
         self.assertNotIn("มูลค่ายุติธรรม:", message)
         self.assertNotIn("USD/THB 15 นาที", message)
         self.assertNotIn("Spot 15m", message)
         self.assertEqual(message.splitlines()[1], "🌐 Macro Score: -63.54 · บาทอ่อน")
-        self.assertEqual(message.splitlines()[-2], "📌 สัญญาณ: 🟢 LONG USD/THB (เห็นตรงกัน 2/2: Score LONG, Trend LONG)")
+        self.assertIn("📌 🟢 LONG USD/THB\nScore LONG · Trend LONG", message)
+        self.assertNotIn("เห็นตรงกัน 2/2", message)
 
     def test_trade_signal_supports_short_and_requires_two_directional_votes(self):
         up = {"usdthb_trend": {"ema20": 33.7, "ema50": 33.5}}
@@ -48,7 +49,7 @@ class MacroFormatTests(TestCase):
         long = {"score": -63.54, "bias": "weak", "confirmation": "aligned"}
         conflict = {**long, "confirmation": "conflict"}
         quiet = {"score": -12.1, "bias": "flat", "confirmation": "none"}
-        self.assertIn("🔴 SHORT USD/THB (เห็นตรงกัน 2/2: Score SHORT, Trend SHORT)",
+        self.assertIn("🔴 SHORT USD/THB\nScore SHORT · Trend SHORT",
                       main.format_trade_signal(short, down))
         for reading, market in ((short, up), (conflict, up), (quiet, up), (None, up), (long, None), (long, flat)):
             with self.subTest(reading=reading, market=market):
@@ -56,9 +57,9 @@ class MacroFormatTests(TestCase):
 
     def test_usdh27_comparison_uses_price_gap_not_daily_change(self):
         for fair, expected in (
-            ({"fair": 33.2215}, "33.22 🔴▼discount 0.13"),
-            ({"fair": 33.0900}, "33.09 ⚪ fair 0.00"),
-            (None, "N/A ⚠️"),
+            ({"fair": 33.2215}, "ยุติธรรม 33.22\nส่วนต่าง -0.13 · 🟢 ถูกกว่า"),
+            ({"fair": 33.0900}, "ยุติธรรม 33.09\nส่วนต่าง +0.00 · ⚪ ใกล้เคียง"),
+            (None, "ยุติธรรม N/A"),
         ):
             with (
                 self.subTest(fair=fair),
@@ -68,8 +69,9 @@ class MacroFormatTests(TestCase):
                 patch.object(main, "fetch_calendar", return_value=[]),
             ):
                 message = main.format_message({}, None)
-                line = next(line for line in message.splitlines() if line.startswith("USDH27"))
-                self.assertEqual(line, f"USDH27 (Real/Fair): 33.09 / {expected}")
+                self.assertIn(f"📄 USDH27\nจริง 33.09\n{expected}", message)
+                h27_block = message.split("📄 USDH27\n", 1)[1].split("\n\n", 1)[0]
+                self.assertNotIn("(+0.15%)", h27_block)
 
     def test_supplement_uses_five_factors_and_checks_feed_age(self):
         import math

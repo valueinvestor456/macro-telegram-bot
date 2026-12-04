@@ -496,11 +496,11 @@ def format_trend_line(market: dict | None) -> str:
         return "Trend (EMA20/50): N/A ⚠️"
     ema20, ema50 = emas
     if ema20 == ema50:
-        return f"⚪ Trend เป็นกลาง (EMA20 {ema20:.2f} = EMA50 {ema50:.2f})"
+        return f"⚪ Trend เป็นกลาง\nEMA20 {ema20:.2f} = EMA50 {ema50:.2f}"
     up = ema20 > ema50
     arrow = "🟢 Uptrend" if up else "🔴 Downtrend"
     sign = ">" if up else "<"
-    return f"{arrow} (EMA20 {ema20:.2f} {sign} EMA50 {ema50:.2f})"
+    return f"{arrow}\nEMA20 {ema20:.2f} {sign} EMA50 {ema50:.2f}"
 
 
 def compute_cip_fair(d: dict, market: dict | None) -> dict | None:
@@ -674,7 +674,7 @@ def _line(name: str, data: dict | None, label: str) -> str:
     val = f"{data['last']:,.{min(data['dp'], 2)}f}{data['unit']}"
     if data["pct"] is None:
         return f"{label}: {val}"
-    arrow = "🟢▲" if data["pct"] >= 0 else "🔴▼"
+    arrow = "🟢" if data["pct"] > 0 else "🔴" if data["pct"] < 0 else "⚪"
     return f"{label}: {val}  {arrow} {data['pct']:+.2f}%"
 
 
@@ -704,11 +704,10 @@ def format_trade_signal(reading: dict | None, market: dict | None) -> str:
         trend_side = "เป็นกลาง"
     else:
         trend_side = "LONG" if emas[0] > emas[1] else "SHORT"
-    votes = f"Score {score_side}, Trend {trend_side}"
     if score_side == trend_side and score_side in ("LONG", "SHORT"):
         icon = "🟢" if score_side == "LONG" else "🔴"
-        return f"📌 สัญญาณ: {icon} {score_side} USD/THB (เห็นตรงกัน 2/2: {votes})"
-    return f"📌 สัญญาณ: ⚪ WAIT · รอการยืนยัน ({votes})"
+        return f"📌 {icon} {score_side} USD/THB\nScore {score_side} · Trend {trend_side}"
+    return f"📌 ⚪ WAIT · รอยืนยัน\nScore {score_side} · Trend {trend_side}"
 
 
 def format_message(d: dict, market: dict | None) -> str:
@@ -716,65 +715,50 @@ def format_message(d: dict, market: dict | None) -> str:
     score = fetch_thb_score()
 
     lines = [
-        f"📊 Macro Summary — {now} (TH)",
+        f"📊 Macro · {now}",
         format_intraday_macro_score(score),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
     ]
 
-    # USDZ26 (Dec 2026) — current contract
-    cip_z = compute_cip_fair_fixed(d, market, 12)
-    live_fut_z = fetch_tfex_usd_futures_dated("USDZ26")
-    if live_fut_z and cip_z:
-        arrow = f"{'🟢▲' if live_fut_z['pct'] >= 0 else '🔴▼'}{live_fut_z['pct']:+.2f}%"
-        lines.append(f"USDZ26 (Real/Fair): {live_fut_z['price']:.2f} / {cip_z['fair']:.2f} {arrow}")
-        basis = live_fut_z["price"] - cip_z["fair"]
-        verdict = "🔴 RICH" if basis > FUT_BASIS_THRESHOLD else ("🟢 CHEAP" if basis < -FUT_BASIS_THRESHOLD else "⚪ FAIR")
-        lines.append(f"Basis: {basis:+z.2f} THB {verdict}")
-    elif live_fut_z and not cip_z:
-        arrow = f"{'🟢▲' if live_fut_z['pct'] >= 0 else '🔴▼'}{live_fut_z['pct']:+.2f}%"
-        lines.append(f"USDZ26 (Real/Fair): {live_fut_z['price']:.2f} / N/A ⚠️ {arrow}")
-    elif cip_z and not live_fut_z:
-        lines.append(f"USDZ26 (Real/Fair): N/A ⚠️ / {cip_z['fair']:.2f}")
-    else:
-        lines.append("USDZ26 (Real/Fair): N/A ⚠️ / N/A ⚠️")
+    for symbol, month in (("USDZ26", 12), ("USDH27", 3)):
+        cip = compute_cip_fair_fixed(d, market, month)
+        live = fetch_tfex_usd_futures_dated(symbol)
+        price = f"{live['price']:.2f}" if live else "N/A"
+        fair = f"{cip['fair']:.2f}" if cip else "N/A"
+        change = f" ({live['pct']:+.2f}%)" if live and symbol == "USDZ26" else ""
+        lines.extend(["", f"📄 {symbol}", f"จริง {price}{change}", f"ยุติธรรม {fair}"])
+        if live and cip:
+            basis = live["price"] - cip["fair"]
+            verdict = ("🔴 แพงกว่า" if basis > FUT_BASIS_THRESHOLD else
+                       "🟢 ถูกกว่า" if basis < -FUT_BASIS_THRESHOLD else "⚪ ใกล้เคียง")
+            lines.append(f"ส่วนต่าง {basis:+z.2f} · {verdict}")
 
-    # USDH27 (Mar 2027) — next contract
-    cip_h = compute_cip_fair_fixed(d, market, 3)
-    live_fut_h = fetch_tfex_usd_futures_dated("USDH27")
-    if live_fut_h and cip_h:
-        basis = live_fut_h["price"] - cip_h["fair"]
-        comparison = (f"🔴▼discount {abs(basis):.2f}" if basis < 0 else
-                      f"🟢▲premium {basis:.2f}" if basis > 0 else "⚪ fair 0.00")
-        lines.append(f"USDH27 (Real/Fair): {live_fut_h['price']:.2f} / {cip_h['fair']:.2f} {comparison}")
-        verdict = "🔴 RICH" if basis > FUT_BASIS_THRESHOLD else ("🟢 CHEAP" if basis < -FUT_BASIS_THRESHOLD else "⚪ FAIR")
-        lines.append(f"Basis: {basis:+z.2f} THB {verdict}")
-    elif live_fut_h and not cip_h:
-        lines.append(f"USDH27 (Real/Fair): {live_fut_h['price']:.2f} / N/A ⚠️")
-    elif cip_h and not live_fut_h:
-        lines.append(f"USDH27 (Real/Fair): N/A ⚠️ / {cip_h['fair']:.2f}")
-    else:
-        lines.append("USDH27 (Real/Fair): N/A ⚠️ / N/A ⚠️")
-
+    lines.append("")
     lines.append(format_trend_line(market))
     lines += [
+        "",
         _line("DXY", d.get("DXY"), "💵 DXY"),
         _line("GOLD", d.get("GOLD"), "🥇 Gold (GC=F)"),
-        _line("US10Y", d.get("US10Y"), "🇺🇸 US10Y") + " · " + _line("TH10Y", d.get("TH10Y"), "🇹🇭 TH10Y"),
+        _line("US10Y", d.get("US10Y"), "🇺🇸 US10Y"),
+        _line("TH10Y", d.get("TH10Y"), "🇹🇭 TH10Y"),
         _line("BDI", d.get("BDI"), "🚢 BDI"),
         _line("USOIL", d.get("USOIL"), "🛢️ US Oil"),
     ]
     us, th = d.get("US10Y"), d.get("TH10Y")
     if us and th:
         spread = us["last"] - th["last"]
-        lines.append(f"↔️ Spread US−TH: {spread:+.2f}% {'🔴 (outflow risk)' if spread > 2.0 else ''}")
+        lines.append(f"↔️ US−TH: {spread:+.2f}%")
+        if spread > 2.0:
+            lines.append("🔴 เสี่ยงเงินไหลออก")
 
+    lines.append("")
     lines.append(format_trade_signal(score, market))
 
     catalyst = format_catalyst_line(fetch_calendar())
     if catalyst:
         lines.append(catalyst)
 
-    lines.append("ดูสด: https://usd.deepsleep456.com/")
+    lines.extend(["", "ดูสด: https://usd.deepsleep456.com/"])
     return "\n".join(lines)
 
 
