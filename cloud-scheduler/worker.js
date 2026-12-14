@@ -1,8 +1,11 @@
 import schedule from "../macro_schedule.json" with { type: "json" };
+import briefSchedule from "../brief_schedule.json" with { type: "json" };
 
 const MINUTE = 60_000;
 const DISPATCH_BACKOFF = 5 * MINUTE;
 const MAX_DISPATCHES = 3;
+const BRIEF_DISPATCH_BACKOFF = 8 * MINUTE;
+const MAX_BRIEF_DISPATCHES = 6;
 const LEDGER_SLOTS = new Set([
   ...schedule.send_times,
   ...schedule.schedule_changes.flatMap((policy) => policy.send_times),
@@ -17,7 +20,7 @@ class ClockError extends Error {}
 export function dailyBriefDue(timestamp) {
   const local = new Date(timestamp + 7 * 60 * MINUTE);
   const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
-  if (minute < 7 * 60 + 45 || minute > 7 * 60 + 49)
+  if (minute < briefSchedule.start_minute || minute >= briefSchedule.end_minute)
     return null;
   return local.toISOString().slice(0, 10);
 }
@@ -124,45 +127,62 @@ export class MacroClock {
 
   async brief(source) {
     const now = Date.now();
-    const day = dailyBriefDue(now);
+    const local = new Date(now + 7 * 60 * MINUTE);
+    const day = local.toISOString().slice(0, 10);
+    const due = dailyBriefDue(now);
+    const audit = local.getUTCHours() * 60 + local.getUTCMinutes() >= briefSchedule.audit_minute;
     const state = await this.ctx.storage.get("status") || {};
     state.last_brief_tick_at = new Date(now).toISOString();
     if (source === "cron") state.brief_cron_ticks = (state.brief_cron_ticks || 0) + 1;
-    if (!day) {
-      state.brief_status = "outside_window";
+    const finish = async (status, alert = false) => {
+      state.brief_status = status;
       await this.ctx.storage.put("status", state);
-      return state;
-    }
-    if (state.last_brief_dispatch?.day === day) {
-      state.brief_status = "already_dispatched";
-      await this.ctx.storage.put("status", state);
-      return state;
-    }
-    if (this.env.ENABLED !== "true") {
-      state.brief_status = "paused";
-      await this.ctx.storage.put("status", state);
-      return state;
-    }
-    if (!this.env.GH_DISPATCH_TOKEN || !this.env.BRIEF_WORKFLOW)
-      throw new ClockError("Daily brief dispatch is not configured");
-    state.last_brief_dispatch = { day, at: now, source, status: "dispatching" };
-    state.brief_status = "dispatching";
-    await this.ctx.storage.put("status", state);
+      return { ...state, brief_alert: alert };
+    };
+    if (this.env.ENABLED !== "true") return finish("paused");
+    if (state.last_brief_confirmed?.day === day) return finish("confirmed");
+    if (state.last_brief_audit_day === day) return finish(state.brief_status);
+    if (!due && !audit) return finish("outside_window");
+
     try {
-      await github(this.env, `actions/workflows/${this.env.BRIEF_WORKFLOW}/dispatches`, {
-        method: "POST", body: JSON.stringify({ ref: this.env.REF }),
+      if (!this.env.GH_DISPATCH_TOKEN || !this.env.BRIEF_WORKFLOW)
+        throw new ClockError("Daily brief dispatch is not configured");
+      const file = await github(this.env, "contents/brief_delivery.json?ref=brief-delivery-state");
+      const ledger = JSON.parse(atob(file.content.replace(/\s/g, "")));
+      if (ledger?.version !== 1 || typeof ledger.activated_on !== "string" || !ledger.days)
+        throw new ClockError("Invalid Morning Brief ledger");
+      state.brief_error = null;
+      if (day < ledger.activated_on) {
+        if (audit) state.last_brief_audit_day = day;
+        return finish("not_active");
+      }
+      const entry = ledger.days[day];
+      if (entry?.status === "sent") {
+        if (!Number.isSafeInteger(entry.message_id) || entry.message_id <= 0)
+          throw new ClockError("Morning Brief lacks Telegram acknowledgement");
+        state.last_brief_confirmed = { day, at: entry.at, message_id: entry.message_id };
+        return finish("confirmed");
+      }
+      if (audit) {
+        state.last_brief_audit_day = day;
+        return finish(entry ? "needs_review" : "missed", true);
+      }
+      if (["failed", "sending", "uncertain"].includes(entry?.status)) return finish("awaiting_review");
+      if (entry?.status === "retry" && entry.retry_at * 1000 > now) return finish("sender_backoff");
+      const prior = state.last_brief_dispatch?.day === day ? state.last_brief_dispatch : null;
+      if (prior && now - prior.at < BRIEF_DISPATCH_BACKOFF) return finish("awaiting_confirmation");
+      if ((prior?.attempts || 0) >= MAX_BRIEF_DISPATCHES) return finish("dispatches_exhausted");
+      state.last_brief_dispatch = { day, at: now, source, attempts: (prior?.attempts || 0) + 1 };
+      await finish("dispatching");
+      const run = await github(this.env, `actions/workflows/${this.env.BRIEF_WORKFLOW}/dispatches`, {
+        method: "POST", body: JSON.stringify({ ref: this.env.REF, inputs: { scheduled_day: day } }),
       });
-      state.last_brief_dispatch.status = "dispatched";
-      state.brief_status = "dispatched";
-    } catch {
-      // The dispatch response can be ambiguous. Do not risk a duplicate brief.
-      state.last_brief_dispatch.status = "uncertain";
-      state.brief_status = "uncertain";
-      await this.ctx.storage.put("status", state);
-      throw new ClockError("Daily brief dispatch outcome is uncertain");
+      state.last_brief_dispatch.run_id = run?.workflow_run_id || null;
+      return finish("awaiting_confirmation");
+    } catch (error) {
+      state.brief_error = error instanceof ClockError ? error.message : "Morning Brief dependency unavailable";
+      return finish("error", true);
     }
-    await this.ctx.storage.put("status", state);
-    return state;
   }
 
   async check() {
@@ -295,17 +315,17 @@ async function authorized(request, env) {
 export default {
   async scheduled(controller, env) {
     // Use actual invocation time, never a stale scheduledTime to replay old slots.
-    const briefResponse = await env.CLOCK.getByName("macro").fetch(new Request("https://clock/brief", {
+    const clock = env.CLOCK.getByName("macro");
+    const tick = (path) => clock.fetch(new Request(`https://clock/${path}`, {
       method: "POST", headers: { "X-Clock-Source": "cron" },
     }));
+    const [response, briefResponse] = await Promise.all([tick("tick"), tick("brief")]);
+    if (!briefResponse.ok) throw new Error("Morning Brief clock unavailable");
     const briefState = await briefResponse.json();
-    if (briefState.brief_status === "uncertain") throw new Error("Daily brief dispatch is uncertain");
-    const response = await env.CLOCK.getByName("macro").fetch(new Request("https://clock/tick", {
-      method: "POST", headers: { "X-Clock-Source": "cron" },
-    }));
     const state = await response.json();
     if (["error", "needs_review"].includes(state.status) || state.stalled_run_id)
       throw new Error(`Macro clock needs attention: ${state.status}`);
+    if (briefState.brief_alert) throw new Error(`Morning Brief needs attention: ${briefState.brief_status}`);
   },
   async fetch(request, env) {
     const path = new URL(request.url).pathname;

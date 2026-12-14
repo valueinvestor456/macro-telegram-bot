@@ -20,6 +20,7 @@ function fixture(t) {
   }};
   const f = {
     ctx, ledger: freshLedger(), runs: [], calls: [], paused: false,
+    briefLedger: { version: 1, activated_on: "2026-10-15", days: {} },
     ledgerError: false, ledgerRedirect: false, postError: false, variablesForbidden: false,
     advance(ms) { now += ms; },
     setTime(iso) { now = Date.parse(iso); },
@@ -39,6 +40,8 @@ function fixture(t) {
       return f.paused ? Response.json({ value: "false" }) : Response.json({}, { status: 404 });
     if (url.includes("/actions/variables?"))
       return f.variablesForbidden ? Response.json({}, { status: 403 }) : Response.json({ variables: [] });
+    if (url.includes("/contents/brief_delivery.json"))
+      return Response.json({ content: btoa(JSON.stringify(f.briefLedger)) });
     if (url.includes("/contents/")) {
       if (f.ledgerRedirect) return new Response(null, { status: 302, headers: { Location: "https://example.invalid" } });
       if (f.ledgerError) return Response.json({}, { status: 403 });
@@ -55,21 +58,49 @@ function fixture(t) {
   return f;
 }
 
-test("morning brief dispatches once per Bangkok day including bank holidays and weekends", async (t) => {
+test("morning brief confirms Telegram delivery each day including bank holidays and weekends", async (t) => {
   const f = fixture(t);
   for (const day of ["2026-12-10", "2026-12-12", "2026-12-13", "2026-12-14", "2028-01-01"]) {
     f.setTime(`${day}T07:45:00+07:00`);
     const first = await f.brief();
     assert.equal(first.last_brief_dispatch.day, day);
-    assert.equal(first.brief_status, "dispatched");
+    assert.equal(first.brief_status, "awaiting_confirmation");
+    assert.deepEqual(JSON.parse(f.posts().at(-1).body), { ref: "main", inputs: { scheduled_day: day } });
+    f.briefLedger.days[day] = { status: "sent", message_id: 42, at: `${day}T07:45:30+07:00` };
     f.advance(60_000);
-    assert.equal((await f.brief()).brief_status, "already_dispatched");
+    const confirmation = await f.brief();
+    assert.equal(confirmation.brief_status, "confirmed");
+    assert.equal(confirmation.last_brief_confirmed.message_id, 42);
   }
   assert.equal(f.posts().length, 5);
   assert.ok(f.posts().every(({ path }) => path.endsWith("/daily-brief.yml/dispatches")));
   assert.equal(dailyBriefDue(Date.parse("2026-12-12T07:44:59+07:00")), null);
-  assert.equal(dailyBriefDue(Date.parse("2026-12-12T07:49:59+07:00")), "2026-12-12");
-  assert.equal(dailyBriefDue(Date.parse("2026-12-12T07:50:00+07:00")), null);
+  assert.equal(dailyBriefDue(Date.parse("2026-12-12T09:59:59+07:00")), "2026-12-12");
+  assert.equal(dailyBriefDue(Date.parse("2026-12-12T10:00:00+07:00")), null);
+});
+
+test("morning brief recovers from dispatch failure or missing acknowledgement with bounded retries", async (t) => {
+  const f = fixture(t);
+  f.setTime("2026-12-12T07:45:00+07:00");
+  f.postError = true;
+  const failure = await f.brief();
+  assert.equal(failure.brief_status, "error");
+  assert.doesNotMatch(failure.brief_error, /test-token/);
+  f.postError = false;
+  f.advance(60_000);
+  assert.equal((await f.brief()).brief_status, "awaiting_confirmation");
+  assert.equal(f.posts().length, 1);
+  f.advance(7 * 60_000);
+  assert.equal((await f.brief()).last_brief_dispatch.attempts, 2);
+  assert.equal(f.posts().length, 2);
+  f.briefLedger.days["2026-12-12"] = { status: "sending" };
+  f.advance(8 * 60_000);
+  assert.equal((await f.brief()).brief_status, "awaiting_review");
+  assert.equal(f.posts().length, 2);
+  f.setTime("2026-12-12T10:07:00+07:00");
+  assert.equal((await f.brief()).brief_alert, true);
+  assert.equal((await f.brief()).brief_alert, false);
+  assert.equal(f.posts().length, 2);
 });
 
 test("calendar uses Thai time, opening round, half hours, holidays and cutoff", () => {

@@ -41,10 +41,17 @@ Studio; Telegram credentials reuse the existing `TELEGRAM_BOT_TOKEN` and
 `TELEGRAM_CHAT_ID` secrets. Gemini free-tier availability and rate limits depend
 on the selected model and account.
 
-The Cloudflare clock is the primary trigger; the GitHub workflow is
-`workflow_dispatch`-only to avoid duplicate scheduled dispatches. A missed
-Cloudflare window does not replay an old day's brief. See
-[scheduler operations](./cloud-scheduler/README.md) for deployment and status.
+Cloudflare triggers the 07:45 run. GitHub Actions has backup wakeups at 07:57,
+08:17 and 09:17 Bangkok time. Scheduled runs can recover that morning's delivery
+until 10:00. Both clocks use the `brief-delivery-state` ledger, which records the
+Telegram message ID when delivery succeeds. A temporary Telegram rejection can
+be retried. An ambiguous response requires a Telegram history check.
+
+When Gemini is unavailable or validation still fails after correction, the
+Telegram brief can use the source headlines, calendar and verified prices that
+are available, with a note about missing data and analysis. The dashboard keeps
+its last complete digest. See [scheduler operations](./cloud-scheduler/README.md)
+for deployment and status.
 
 ## Thai Stock Updates — สรุปใหม่สำหรับติดตามการลงทุน
 

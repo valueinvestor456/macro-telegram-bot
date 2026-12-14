@@ -39,14 +39,28 @@ GitHub runner/API availability, market-data APIs and Telegram remain dependencie
 Worker account: `fa4a3dd24799e1e5c632c30b069cb74d`, the existing bot Cloudflare account.
 This is separate from the website's domain account and changes no website routes.
 
-The same every-minute cron also dispatches the separate `daily-brief.yml` workflow
-once per Bangkok calendar day during 07:45–07:49, including weekends and bank
-holidays. The Durable Object records the day
-before dispatch and will not send the same day's brief twice after an ambiguous
-GitHub API response. It uses the existing GitHub Actions write token; the
-workflow itself needs the repository's `GEMINI_API_KEY` Actions secret in
-addition to the existing Telegram secrets. The daily brief is independent of
-the intraday macro ledger/pause policy.
+The same cron starts `daily-brief.yml` at 07:45 Bangkok time, including weekends
+and bank holidays. The clock checks the Morning Brief ledger and can dispatch a
+replacement run before 10:00, with at least eight minutes between dispatches.
+GitHub's own 07:57, 08:17 and 09:17 Bangkok wakeups can recover if the Worker is
+unavailable. `brief_schedule.json` defines the window used by the Worker and the
+sender. The morning brief uses the repository's `GEMINI_API_KEY` and the same
+Telegram Actions secrets as the other senders.
+
+Provision a `brief-delivery-state` branch containing `brief_delivery.json`
+before enabling the workflow. The initial file has `version: 1`, `days: {}` and
+an `activated_on` Bangkok date. Keep the branch and its history. The workflow
+claims the date with a compare-and-swap write before sending. The clock's private
+status shows `last_brief_confirmed` with the Telegram message ID. At 10:07 the
+first cron tick without confirmation reads the ledger and reports `missed` or
+`needs_review` in the Worker invocation log. A dispatch result and a successful
+preview only verify those steps.
+
+For a date left in `sending` or `uncertain`, first inspect the Telegram history.
+If the message is present, record `sent` with its message ID. If it is absent,
+review the failed workflow and only reset the date to `retry` when a resend is
+appropriate. A reset keeps the attempt number below three and sets `retry_at`
+to the intended Unix timestamp in seconds. The intraday macro ledger is separate.
 
 1. Run `node --test cloud-scheduler/test/*.test.js` and
    `python -m unittest discover -s tests` from the repository root.

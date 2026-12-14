@@ -323,6 +323,8 @@ def feed_date(item: ET.Element) -> datetime | None:
 
 def feed_items(source: str, content: bytes, since: datetime) -> list[dict]:
     root = ET.fromstring(content)
+    if local_name(root.tag).lower() not in {"rss", "feed", "rdf"}:
+        raise ValueError("News response is not an RSS or Atom feed")
     items = [node for node in root.iter() if local_name(node.tag) in {"item", "entry"}]
     parsed = []
     for node in items:
@@ -354,8 +356,9 @@ def fetch_news(now: datetime) -> list[dict]:
         try:
             response = session.get(url, timeout=(5, 12))
             response.raise_for_status()
+            items = feed_items(source, response.content, since)
             succeeded += 1
-            for item in feed_items(source, response.content, since):
+            for item in items:
                 if source == "ADP" and "national employment report" not in item["title"].lower():
                     continue
                 candidates.setdefault(item["url"], item)
@@ -778,19 +781,24 @@ def market_lines(market: dict) -> list[str]:
 
 def render_brief(items: list[dict], events: list[dict], outlook: list[dict], now: datetime,
                  market: dict | None = None, focus_event: dict | None = None,
-                 watch: dict | None = None, *, omitted_news: int = 0) -> tuple[str, list[dict]]:
+                 watch: dict | None = None, *, omitted_news: int = 0, news_available: bool = True,
+                 calendar_available: bool = True, source_only: bool = False) -> tuple[str, list[dict]]:
     thai_day = ("วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์", "วันอาทิตย์")[now.astimezone(BANGKOK).weekday()]
     local_date = now.astimezone(BANGKOK)
     thai_month = ("มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
                   "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม")[local_date.month - 1]
     date_text = f"{local_date.day} {thai_month} {local_date.year + 543}"
     lines = ["<b>BREAKING NEWS &amp; ECONOMIC UPDATE</b> ♨️", "", f"ประจำเช้า{thai_day}ที่ {date_text}"]
+    if source_only:
+        lines.append("รอบนี้แสดงข้อมูลจากแหล่งต้นฉบับ โดยงดบทวิเคราะห์ที่ตรวจสอบไม่ได้")
     if market is not None:
         lines.extend(["", *market_lines(market)])
     lines.extend(["", "<b>🚨 สรุปข่าวเด่นเศรษฐกิจ &amp; ถ้อยแถลงสำคัญในรอบวันที่ผ่านมา (Forex Factory / CNBC / Bloomberg)</b>"])
     visible = list(items[:5])
     if omitted_news:
         lines.append(f"งดแสดงข่าว {omitted_news} รายการและบทวิเคราะห์ภาพรวม เนื่องจากตรวจสอบผลกระทบได้ไม่ครบ")
+    elif not news_available:
+        lines.append("รอบนี้เปิดแหล่งข่าวไม่ได้")
     elif not visible:
         lines.append("ไม่พบข่าวที่ยืนยันได้จากแหล่งข่าวในช่วง 24 ชั่วโมงที่ผ่านมา")
     display_tags = {"#หนุนทองคำ": "#หนุนทอง", "#กดดันเงินบาท": "#กดดันบาท", "#หนุนเงินบาท": "#หนุนบาท"}
@@ -819,9 +827,11 @@ def render_brief(items: list[dict], events: list[dict], outlook: list[dict], now
             output.extend([f"\n<b>{index}️⃣ {title}</b>", summary, effect,
                            f"{tags_line(item['tags'])} · <a href=\"{url}\">{source}</a>" if compact else
                            f"<b>{tags_line(item['tags'])}</b>\nแหล่งข่าว: <a href=\"{url}\">{source}</a>"])
+        calendar_text = (calendar_table(agenda, len(events)) if calendar_available else
+                         "รอบนี้ตรวจสอบปฏิทิน Forex Factory ไม่ได้")
         output.extend(["", f"<b>🗓️ ตารางประกาศตัวเลขเศรษฐกิจสำคัญวันนี้ ({local_date.day} {thai_month} {local_date.year + 543})</b>",
                        "Forex Factory · เวลาไทย",
-                       "<pre>" + escape(calendar_table(agenda, len(events))) + "</pre>",
+                       "<pre>" + escape(calendar_text) + "</pre>",
                        "", "<b>💡 ภาพรวมผลกระทบต่อสินทรัพย์เช้านี้</b>"])
         asset_names = {"USD": "ดอลลาร์สหรัฐ (USD)", "Gold": "ทองคำ (Gold Spot)", "THB": "เงินบาท (USD/THB)"}
         outlook_by_asset = {entry["asset"]: entry for entry in outlook}
@@ -909,47 +919,98 @@ def website_digest(items: list[dict], now: datetime, events: list[dict]) -> dict
     }
 
 
-def send(text: str) -> None:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat:
-        raise RuntimeError("Telegram credentials are not configured")
-    response = requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json={"chat_id": chat, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
-        timeout=(10, 30),
-    )
-    response.raise_for_status()
-    if response.json().get("ok") is not True:
-        raise RuntimeError("Telegram did not confirm message delivery")
+def send(text: str) -> dict:
+    from macro_scheduler import deliver
+
+    return deliver(text, html=True)
+
+
+def prepare_brief(now):
+    news_available = calendar_available = True
+    try:
+        news = fetch_news(now)
+    except (RuntimeError, requests.RequestException) as exc:
+        print(f"[brief] news unavailable: {type(exc).__name__}", file=sys.stderr)
+        news, news_available = [], False
+    try:
+        events = fetch_calendar(now)
+    except (requests.RequestException, KeyError, TypeError, ValueError) as exc:
+        print(f"[brief] calendar unavailable: {type(exc).__name__}", file=sys.stderr)
+        events, calendar_available = [], False
+    selected = summarize(news, now)
+    market = fetch_market(now)
+    if not (news_available or calendar_available or market["quotes"] or market["us_close"]):
+        raise RuntimeError("Morning Brief sources are unavailable")
+    focus_event = upcoming_us_event(events, now)
+    source_only = False
+    try:
+        analysis = translate_and_analyze(selected, events, market, focus_event)
+    except (requests.RequestException, RuntimeError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        print(f"[brief] analysis unavailable: {type(exc).__name__}", file=sys.stderr)
+        analysis = {"news": [{**item, "tags": []} for item in selected], "events": events, "outlook": []}
+        source_only = True
+    text, _ = render_brief(analysis["news"], analysis["events"], analysis["outlook"], now,
+                           market, focus_event, analysis.get("watch"), omitted_news=analysis.get("omitted_news", 0),
+                           news_available=news_available, calendar_available=calendar_available, source_only=source_only)
+    return text, analysis, news_available and calendar_available and not source_only
 
 
 def main() -> int:
+    from brief_delivery import BriefStore, eligible, pending, send_once
+
     now = datetime.now(timezone.utc)
+    dry_run = os.environ.get("DAILY_BRIEF_DRY_RUN", "false").lower() == "true"
+    website_only = os.environ.get("DAILY_BRIEF_WEBSITE_ONLY") == "true"
+    managed = os.environ.get("DAILY_BRIEF_MANAGED") == "true"
+    scheduled_day = os.environ.get("DAILY_BRIEF_SCHEDULED_DAY") or (
+        "schedule" if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else None)
     try:
-        news = fetch_news(now)
-        events = fetch_calendar(now)
-        selected = summarize(news, now)
-        market = fetch_market(now)
-        focus_event = upcoming_us_event(events, now)
-        analysis = translate_and_analyze(selected, events, market, focus_event)
-        text, _ = render_brief(analysis["news"], analysis["events"], analysis["outlook"], now,
-                               market, focus_event, analysis.get("watch"),
-                               omitted_news=analysis.get("omitted_news", 0))
-        impact_counts = {direction: sum(item["thb_impact"]["direction"] == direction
+        if managed and not website_only:
+            if not dry_run and not eligible(now, scheduled_day):
+                print("[brief] scheduled run outside the Bangkok morning window")
+                return 0
+            store = BriefStore()
+            state, revision = store.load()
+            if dry_run:
+                print("[brief] delivery ledger readable")
+            elif not pending(state, now):
+                print("[brief] no pending Telegram delivery for this date")
+                return 0
+        text, analysis, publishable = prepare_brief(now)
+        impact_counts = {direction: sum((item.get("thb_impact") or {}).get("direction") == direction
                                        for item in analysis["news"]) for direction in THB_IMPACTS}
         print(f"[brief] THB assessments: {json.dumps(impact_counts)}", file=sys.stderr)
-        if os.environ.get("DAILY_BRIEF_DRY_RUN", "false").lower() == "true":
+        if dry_run:
             for item in analysis["news"]:
                 print("[brief] fact review: " + json.dumps({
                     "id": item["id"], "title": item["title"], "facts": item.get("source_facts"),
-                    "thb_impact": item["thb_impact"],
+                    "thb_impact": item.get("thb_impact"),
                 }, ensure_ascii=False))
             print(BeautifulSoup(text, "html.parser").get_text())
             return 0
-        if os.environ.get("DAILY_BRIEF_WEBSITE_ONLY") != "true":
-            send(text)
-            print(f"[brief] Telegram confirmed at {now.astimezone(BANGKOK).isoformat()}")
+        if not website_only:
+            current = datetime.now(timezone.utc)
+            if managed:
+                if current.astimezone(BANGKOK).date() != now.astimezone(BANGKOK).date() or not eligible(current, scheduled_day):
+                    print("[brief] Bangkok morning window closed during preparation")
+                    return 0
+                result = send_once(store, state, revision, text, current, send, lambda: datetime.now(timezone.utc))
+            else:
+                result = send(text)
+            if result["status"] == "claimed":
+                print("[brief] another run claimed today's delivery")
+                return 0
+            if result["status"] != "sent":
+                print(f"[brief] Telegram delivery {result['status']}: {result.get('reason', '')}", file=sys.stderr)
+                return 1
+            confirmation = f"Telegram confirmed message {result['message_id']} for {now.astimezone(BANGKOK).date()}"
+            print(f"[brief] {confirmation}")
+            if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+                with Path(summary).open("a", encoding="utf-8") as handle:
+                    handle.write(confirmation + "\n")
+        if not publishable:
+            print("[brief] website digest requires a complete source and analysis run", file=sys.stderr)
+            return int(website_only)
         if output := os.environ.get("DAILY_BRIEF_WEBSITE_OUTPUT"):
             from macro_score import score_snapshot
             from macro_validation import REPORT_URL, daily_report

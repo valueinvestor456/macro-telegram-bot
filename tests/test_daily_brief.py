@@ -317,7 +317,7 @@ class DailyBriefTests(unittest.TestCase):
             patch.object(brief, "summarize", return_value=news),
             patch.object(brief, "extract_source_facts", return_value=facts),
             patch.object(brief, "call_gemini", return_value=generated) as model,
-            patch.object(brief, "send") as send,
+            patch.object(brief, "send", return_value={"status": "sent", "message_id": 123}) as send,
         ):
             self.assertEqual(brief.main(), 0)
 
@@ -329,6 +329,37 @@ class DailyBriefTests(unittest.TestCase):
         self.assertIn("งดแสดงข่าว 1 รายการและบทวิเคราะห์ภาพรวม", text)
         self.assertNotIn("ญี่ปุ่นเลื่อนออกพันธบัตร", text)
         self.assertNotIn("ดอลลาร์อาจได้แรงหนุนจากดอกเบี้ย", text)
+
+    def test_source_only_brief_sends_when_calendar_and_model_are_unavailable(self):
+        news = [self.item("Fed signals higher rates", "Fed signals higher rates for longer.")]
+        market = {"checked_th": None, "quotes": {}, "us_close": {}}
+        acknowledged = {"status": "sent", "message_id": 123}
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch.object(brief, "fetch_news", return_value=news),
+            patch.object(brief, "fetch_calendar", side_effect=brief.requests.Timeout),
+            patch.object(brief, "fetch_market", return_value=market),
+            patch.object(brief, "translate_and_analyze", side_effect=RuntimeError("Invalid calendar translation")),
+            patch.object(brief, "send", return_value=acknowledged) as send,
+        ):
+            self.assertEqual(brief.main(), 0)
+        send.assert_called_once()
+        text = send.call_args.args[0]
+        self.assertIn("Fed signals higher rates for longer.", text)
+        self.assertIn("รอบนี้ตรวจสอบปฏิทิน Forex Factory ไม่ได้", text)
+        self.assertIn("งดบทวิเคราะห์ที่ตรวจสอบไม่ได้", text)
+
+    def test_all_sources_unavailable_leaves_brief_for_recovery(self):
+        market = {"checked_th": None, "quotes": {}, "us_close": {}}
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch.object(brief, "fetch_news", side_effect=RuntimeError("RSS unavailable")),
+            patch.object(brief, "fetch_calendar", side_effect=brief.requests.Timeout),
+            patch.object(brief, "fetch_market", return_value=market),
+            patch.object(brief, "send") as send,
+        ):
+            self.assertEqual(brief.main(), 1)
+        send.assert_not_called()
 
     def test_directional_impact_requires_a_transmission_channel(self):
         generated = self.model_output()

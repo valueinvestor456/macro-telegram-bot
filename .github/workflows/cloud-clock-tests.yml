@@ -2,9 +2,9 @@ name: Cloud clock checks
 on:
   push:
     branches: [main]
-    paths: ['cloud-scheduler/**', 'macro_schedule.json', '.github/workflows/cloud-clock-tests.yml']
+    paths: ['cloud-scheduler/**', 'macro_schedule.json', 'brief_schedule.json', '.github/workflows/cloud-clock-tests.yml']
   pull_request:
-    paths: ['cloud-scheduler/**', 'macro_schedule.json', '.github/workflows/cloud-clock-tests.yml']
+    paths: ['cloud-scheduler/**', 'macro_schedule.json', 'brief_schedule.json', '.github/workflows/cloud-clock-tests.yml']
 permissions:
   contents: read
 jobs:

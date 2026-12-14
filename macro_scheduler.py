@@ -101,10 +101,14 @@ class SQLiteStore:
 
 class GitHubStore:
     """The state branch must be provisioned explicitly; missing state fails closed."""
+    filename = "macro_delivery.json"
+    commit_message = "Update macro delivery ledger"
+    validate = staticmethod(validate_state)
+
     def __init__(self, repository, token, branch="macro-delivery-state"):
         if not repository or not token:
             raise ValueError("GitHub state requires repository and token")
-        self.url = f"https://api.github.com/repos/{repository}/contents/macro_delivery.json"
+        self.url = f"https://api.github.com/repos/{repository}/contents/{self.filename}"
         self.branch = branch
         self.session = requests.Session()
         self.session.headers.update({"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
@@ -114,12 +118,12 @@ class GitHubStore:
         if response.status_code != 200:
             raise RuntimeError(f"Cannot read delivery ledger (HTTP {response.status_code}); refusing to send")
         data = response.json()
-        return validate_state(json.loads(base64.b64decode(data["content"]))), data["sha"]
+        return self.validate(json.loads(base64.b64decode(data["content"]))), data["sha"]
 
     def save(self, state, revision):
-        validate_state(state)
+        self.validate(state)
         response = self.session.put(self.url, json={
-            "message": "Update macro delivery ledger",
+            "message": self.commit_message,
             "branch": self.branch,
             "sha": revision,
             "content": base64.b64encode(json.dumps(state, sort_keys=True).encode()).decode(),
@@ -176,15 +180,18 @@ def build_summary():
     return text
 
 
-def deliver(text):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+def deliver(text, *, html=False):
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or "PASTE_YOUR" in token or not chat:
         return {"status": "failed", "reason": "Telegram credentials are not configured"}
     try:
+        payload = {"chat_id": chat, "text": text}
+        if html:
+            payload.update(parse_mode="HTML", disable_web_page_preview=True)
         response = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat, "text": text}, timeout=(10, 30),
+            json=payload, timeout=(10, 30),
         )
     except requests.RequestException:
         return {"status": "uncertain", "reason": "Network failure; Telegram may have accepted the message"}
@@ -194,13 +201,18 @@ def deliver(text):
         return {"status": "uncertain", "reason": "Telegram response was not valid JSON"}
     if not isinstance(payload, dict):
         return {"status": "uncertain", "reason": "Unexpected Telegram response"}
-    if payload.get("ok") is True and isinstance(payload.get("result"), dict) and payload["result"].get("message_id"):
-        return {"status": "sent", "message_id": payload["result"]["message_id"]}
+    result = payload.get("result")
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+    if payload.get("ok") is True and type(message_id) is int and message_id > 0:
+        return {"status": "sent", "message_id": message_id}
     if payload.get("ok") is False:
         code = payload.get("error_code", response.status_code)
         if code == 429 or (isinstance(code, int) and code >= 500):
-            return {"status": "retry", "retry_after": max(60, int(payload.get("parameters", {}).get("retry_after", 60))), "reason": f"Telegram rejected request: {code}"}
-        return {"status": "failed", "reason": f"Telegram rejected request: {code}"}
+            parameters = payload.get("parameters")
+            delay = parameters.get("retry_after") if isinstance(parameters, dict) else None
+            return {"status": "retry", "retry_after": max(60, delay) if type(delay) is int else 60,
+                    "reason": f"Telegram rejected request: {code}"}
+        return {"status": "failed", "reason": f"Telegram rejected request: HTTP {response.status_code}"}
     return {"status": "uncertain", "reason": "Telegram did not confirm acceptance or rejection"}
 
 

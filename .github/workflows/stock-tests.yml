@@ -2,10 +2,10 @@ name: Stock digest checks
 
 on:
   pull_request:
-    paths: ['main.py', 'macro_scheduler.py', 'schedule_policy.py', 'macro_schedule.json', 'stock_digest.py', 'set_news.py', 'daily_brief.py', 'tests/**', 'requirements.txt', '.github/workflows/stock-*.yml', '.github/workflows/scheduled-send.yml', '.github/workflows/daily-brief.yml']
+    paths: ['main.py', 'macro_scheduler.py', 'schedule_policy.py', 'macro_schedule.json', 'stock_digest.py', 'set_news.py', 'daily_brief.py', 'brief_delivery.py', 'brief_schedule.json', 'tests/**', 'requirements.txt', '.github/workflows/stock-*.yml', '.github/workflows/scheduled-send.yml', '.github/workflows/daily-brief.yml']
   push:
     branches: [main]
-    paths: ['main.py', 'macro_scheduler.py', 'schedule_policy.py', 'macro_schedule.json', 'stock_digest.py', 'set_news.py', 'daily_brief.py', 'tests/**', 'requirements.txt', '.github/workflows/stock-*.yml', '.github/workflows/scheduled-send.yml', '.github/workflows/daily-brief.yml']
+    paths: ['main.py', 'macro_scheduler.py', 'schedule_policy.py', 'macro_schedule.json', 'stock_digest.py', 'set_news.py', 'daily_brief.py', 'brief_delivery.py', 'brief_schedule.json', 'tests/**', 'requirements.txt', '.github/workflows/stock-*.yml', '.github/workflows/scheduled-send.yml', '.github/workflows/daily-brief.yml']
 
 permissions:
   contents: read

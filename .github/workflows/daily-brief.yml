@@ -1,6 +1,9 @@
 name: Daily World Economy Brief
 
 on:
+  schedule:
+    - cron: '57 0 * * *' # 07:57 Bangkok
+    - cron: '17 1,2 * * *' # 08:17 and 09:17 Bangkok
   workflow_dispatch:
     inputs:
       dry_run:
@@ -11,6 +14,10 @@ on:
         description: Publish a fresh website digest without sending Telegram
         type: boolean
         default: false
+      scheduled_day:
+        description: Bangkok date supplied by the Cloudflare clock
+        type: string
+        default: ''
 
 concurrency:
   group: daily-world-economy-brief
@@ -22,18 +29,22 @@ permissions:
 jobs:
   send-brief:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v4
         with:
           python-version: '3.11'
+          cache: pip
       - run: pip install -r requirements.txt
       - name: Build and send morning brief
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DAILY_BRIEF_MANAGED: 'true'
+          DAILY_BRIEF_SCHEDULED_DAY: ${{ inputs.scheduled_day }}
           DAILY_BRIEF_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           DAILY_BRIEF_WEBSITE_ONLY: ${{ inputs.website_only && 'true' || 'false' }}
           DAILY_BRIEF_WEBSITE_OUTPUT: ${{ runner.temp }}/usd-daily-news.json
@@ -43,6 +54,10 @@ jobs:
         env:
           DIGEST_FILE: ${{ runner.temp }}/usd-daily-news.json
         run: |
+          if [[ ! -s "$DIGEST_FILE" ]]; then
+            echo 'No fresh dashboard digest from this run'
+            exit 0
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           branch=usd-daily-news
