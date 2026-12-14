@@ -637,7 +637,7 @@ def translate_and_analyze(items: list[dict], events: list[dict], market: dict | 
     for attempt in range(2):
         generated = call_gemini(prompt)
         try:
-            analysis = validate_analysis(items, events, facts, generated)
+            analysis = validate_analysis(items, events, facts, generated, omit_incomplete_japan=attempt == 1)
             if focus_event:
                 analysis["watch"] = release_scenarios(focus_event, generated.get("watch"))
             return analysis
@@ -648,7 +648,8 @@ def translate_and_analyze(items: list[dict], events: list[dict], market: dict | 
             prompt += "\nแก้คำตอบตามข้อที่ตรวจไม่ผ่าน: " + str(exc)
 
 
-def validate_analysis(items: list[dict], events: list[dict], facts: dict[str, dict], generated: dict) -> dict:
+def validate_analysis(items: list[dict], events: list[dict], facts: dict[str, dict], generated: dict,
+                      *, omit_incomplete_japan: bool = False) -> dict:
     try:
         generated_news = generated["news"]
         generated_events = generated["events"]
@@ -659,6 +660,7 @@ def validate_analysis(items: list[dict], events: list[dict], facts: dict[str, di
     by_id = {entry.get("id"): entry for entry in generated_news if isinstance(entry, dict)}
     thai_text = lambda value: isinstance(value, str) and any("\u0e00" <= char <= "\u0e7f" for char in value)
     thai_news = []
+    omitted_news = 0
     for item in items:
         translated = by_id.get(item["id"])
         if not translated:
@@ -681,7 +683,12 @@ def validate_analysis(items: list[dict], events: list[dict], facts: dict[str, di
         if is_japan_policy_news(item):
             channels = set(impact["channels"])
             if "usd_fx" not in channels or not channels & {"carry_trade", "repatriation"}:
-                raise RuntimeError("Japan policy news omitted FX and carry/repatriation transmission analysis")
+                message = f"Japan policy news {item['id']} requires usd_fx and carry_trade or repatriation"
+                if not omit_incomplete_japan:
+                    raise RuntimeError(message)
+                print(f"[brief] omitting story: {message}", file=sys.stderr)
+                omitted_news += 1
+                continue
         # Keep attributed facts from the extraction stage separate from market inference.
         summary = source_facts["event_th"]
         if source_facts["cause_th"]:
@@ -704,6 +711,10 @@ def validate_analysis(items: list[dict], events: list[dict], facts: dict[str, di
         thai_events.append({**event, "title_th": clean(translated["title_th"], 100),
                             "effect_th": clean(translated["effect_th"], 100),
                             "tags": normalize_tags(tags)})
+
+    if omitted_news:
+        # The model's outlook can still rely on the omitted story and its unchecked analysis.
+        return {"news": thai_news, "events": thai_events, "outlook": [], "omitted_news": omitted_news}
 
     outlook_by_asset = {entry.get("asset"): entry for entry in generated_outlook if isinstance(entry, dict)}
     thai_outlook = []
@@ -767,7 +778,7 @@ def market_lines(market: dict) -> list[str]:
 
 def render_brief(items: list[dict], events: list[dict], outlook: list[dict], now: datetime,
                  market: dict | None = None, focus_event: dict | None = None,
-                 watch: dict | None = None) -> tuple[str, list[dict]]:
+                 watch: dict | None = None, *, omitted_news: int = 0) -> tuple[str, list[dict]]:
     thai_day = ("วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์", "วันอาทิตย์")[now.astimezone(BANGKOK).weekday()]
     local_date = now.astimezone(BANGKOK)
     thai_month = ("มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
@@ -778,7 +789,9 @@ def render_brief(items: list[dict], events: list[dict], outlook: list[dict], now
         lines.extend(["", *market_lines(market)])
     lines.extend(["", "<b>🚨 สรุปข่าวเด่นเศรษฐกิจ &amp; ถ้อยแถลงสำคัญในรอบวันที่ผ่านมา (Forex Factory / CNBC / Bloomberg)</b>"])
     visible = list(items[:5])
-    if not visible:
+    if omitted_news:
+        lines.append(f"งดแสดงข่าว {omitted_news} รายการและบทวิเคราะห์ภาพรวม เนื่องจากตรวจสอบผลกระทบได้ไม่ครบ")
+    elif not visible:
         lines.append("ไม่พบข่าวที่ยืนยันได้จากแหล่งข่าวในช่วง 24 ชั่วโมงที่ผ่านมา")
     display_tags = {"#หนุนทองคำ": "#หนุนทอง", "#กดดันเงินบาท": "#กดดันบาท", "#หนุนเงินบาท": "#หนุนบาท"}
 
@@ -921,7 +934,8 @@ def main() -> int:
         focus_event = upcoming_us_event(events, now)
         analysis = translate_and_analyze(selected, events, market, focus_event)
         text, _ = render_brief(analysis["news"], analysis["events"], analysis["outlook"], now,
-                               market, focus_event, analysis.get("watch"))
+                               market, focus_event, analysis.get("watch"),
+                               omitted_news=analysis.get("omitted_news", 0))
         impact_counts = {direction: sum(item["thb_impact"]["direction"] == direction
                                        for item in analysis["news"]) for direction in THB_IMPACTS}
         print(f"[brief] THB assessments: {json.dumps(impact_counts)}", file=sys.stderr)

@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { MacroClock, dueAt } from "../worker.js";
+import worker, { MacroClock, dailyBriefDue, dueAt } from "../worker.js";
 import schedule from "../../macro_schedule.json" with { type: "json" };
 
 const baseTime = Date.parse("2026-10-20T12:00:00Z"); // 19:00 Thai
 const freshLedger = () => ({ version: 1, activated_on: "2026-10-15", days: {} });
 const env = {
   ENABLED: "true", REPOSITORY: "owner/repo", WORKFLOW: "scheduled-send.yml",
+  BRIEF_WORKFLOW: "daily-brief.yml",
   REF: "main", GH_DISPATCH_TOKEN: "test-token", CONTROL_TOKEN: "x".repeat(64),
 };
 
@@ -24,6 +25,9 @@ function fixture(t) {
     setTime(iso) { now = Date.parse(iso); },
     clock: new MacroClock(ctx, env),
     tick() { return this.clock.fetch(new Request("https://clock/tick", {
+      method: "POST", headers: { "X-Clock-Source": "cron" },
+    })).then((r) => r.json()); },
+    brief() { return this.clock.fetch(new Request("https://clock/brief", {
       method: "POST", headers: { "X-Clock-Source": "cron" },
     })).then((r) => r.json()); },
   };
@@ -50,6 +54,23 @@ function fixture(t) {
   f.posts = () => f.calls.filter((call) => call.method === "POST");
   return f;
 }
+
+test("morning brief dispatches once per Bangkok day including bank holidays and weekends", async (t) => {
+  const f = fixture(t);
+  for (const day of ["2026-12-10", "2026-12-12", "2026-12-13", "2026-12-14", "2028-01-01"]) {
+    f.setTime(`${day}T07:45:00+07:00`);
+    const first = await f.brief();
+    assert.equal(first.last_brief_dispatch.day, day);
+    assert.equal(first.brief_status, "dispatched");
+    f.advance(60_000);
+    assert.equal((await f.brief()).brief_status, "already_dispatched");
+  }
+  assert.equal(f.posts().length, 5);
+  assert.ok(f.posts().every(({ path }) => path.endsWith("/daily-brief.yml/dispatches")));
+  assert.equal(dailyBriefDue(Date.parse("2026-12-12T07:44:59+07:00")), null);
+  assert.equal(dailyBriefDue(Date.parse("2026-12-12T07:49:59+07:00")), "2026-12-12");
+  assert.equal(dailyBriefDue(Date.parse("2026-12-12T07:50:00+07:00")), null);
+});
 
 test("calendar uses Thai time, opening round, half hours, holidays and cutoff", () => {
   assert.equal(dueAt(Date.parse("2026-10-20T02:44:59Z")).slot, null);

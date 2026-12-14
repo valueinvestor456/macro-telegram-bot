@@ -299,7 +299,36 @@ class DailyBriefTests(unittest.TestCase):
 
     def test_japan_policy_cannot_skip_carry_trade_or_repatriation(self):
         with self.assertRaisesRegex(RuntimeError, "Japan policy news"):
-            self.analyze(self.model_output("neutral"), [self.japan_source()])
+            brief.validate_analysis([self.japan_source()], [], self.source_facts(), self.model_output("neutral"))
+
+    def test_morning_brief_sends_when_japan_channel_review_still_fails_after_retry(self):
+        japan = {**self.japan_source(), "id": "n2"}
+        news = [self.item("Fed signals higher rates"), japan]
+        facts = {**self.source_facts(), "n2": self.japan_extraction()["facts"][0]}
+        generated = self.model_output()
+        generated["news"].append({**generated["news"][0], "id": "n2", "title_th": "ญี่ปุ่นเลื่อนออกพันธบัตร"})
+        market = {"checked_th": None, "quotes": {}, "us_close": {}}
+
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch.object(brief, "fetch_news", return_value=news),
+            patch.object(brief, "fetch_calendar", return_value=[]),
+            patch.object(brief, "fetch_market", return_value=market),
+            patch.object(brief, "summarize", return_value=news),
+            patch.object(brief, "extract_source_facts", return_value=facts),
+            patch.object(brief, "call_gemini", return_value=generated) as model,
+            patch.object(brief, "send") as send,
+        ):
+            self.assertEqual(brief.main(), 0)
+
+        self.assertEqual(model.call_count, 2)
+        self.assertIn("Japan policy news n2 requires usd_fx", model.call_args.args[0])
+        send.assert_called_once()
+        text = send.call_args.args[0]
+        self.assertIn("เฟดส่งสัญญาณดอกเบี้ยสูงนาน", text)
+        self.assertIn("งดแสดงข่าว 1 รายการและบทวิเคราะห์ภาพรวม", text)
+        self.assertNotIn("ญี่ปุ่นเลื่อนออกพันธบัตร", text)
+        self.assertNotIn("ดอลลาร์อาจได้แรงหนุนจากดอกเบี้ย", text)
 
     def test_directional_impact_requires_a_transmission_channel(self):
         generated = self.model_output()

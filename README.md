@@ -3,10 +3,7 @@
 ## Morning world-economy brief
 
 The independent Cloudflare clock dispatches [daily-brief.yml](./.github/workflows/daily-brief.yml)
-at 07:45 Asia/Bangkok on Bank of Thailand financial-institution business days
-only. The clock skips weekends and the BOT-published annual bank holidays,
-including announced special holidays. Its checked-in calendar currently covers
-2026–2027 and fails closed for later years until the next BOT calendar is added.
+at 07:45 Asia/Bangkok every day, including weekends and bank holidays.
 The sender compiles the previous 24 hours of
 CNBC, Bloomberg Markets/Economics, Federal Reserve monetary-policy releases and
 ECB press releases, then adds today's Forex Factory calendar in Bangkok time.
@@ -26,7 +23,9 @@ The factual paragraph uses the extracted event/cause, not a rewrite from the
 market-analysis stage. "Priced in" must not become "the hiking cycle is ending".
 BOJ/yen stories must consider both USD/FX and carry-trade/repatriation channels;
 yen strength or a lower DXY does not mechanically imply a stronger baht. Channels
-are conditional scenarios unless the source actually reports flows. These checks
+are conditional scenarios unless the source actually reports flows. If the channel
+review is still incomplete after a retry, the brief omits that story and the
+overall outlook and publishes the rest with a note. These checks
 do not verify an entire paywalled article or guarantee semantic accuracy of an
 LLM translation; missing RSS detail remains unknown rather than invented.
 The running analyzer loads `usd_analysis_framework.txt` on every generation.
@@ -40,9 +39,7 @@ Add a GitHub Actions
 secret named `GEMINI_API_KEY` from Google AI
 Studio; Telegram credentials reuse the existing `TELEGRAM_BOT_TOKEN` and
 `TELEGRAM_CHAT_ID` secrets. Gemini free-tier availability and rate limits depend
-on the selected model and account. Holiday dates are
-based on the [BOT financial-institution holiday calendar](https://www.bot.or.th/th/financial-institutions-holiday.html)
-and should be refreshed when BOT publishes a new year.
+on the selected model and account.
 
 The Cloudflare clock is the primary trigger; the GitHub workflow is
 `workflow_dispatch`-only to avoid duplicate scheduled dispatches. A missed
