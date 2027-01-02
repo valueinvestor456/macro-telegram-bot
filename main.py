@@ -519,11 +519,32 @@ def compute_cip_fair(d: dict, market: dict | None) -> dict | None:
     return {"fair": cip_fair, "series": series}
 
 
-def compute_cip_fair_fixed(d: dict, market: dict | None, month: int) -> dict | None:
-    """CIP fair value for a fixed TFEX USD contract (e.g., Mar=3, Dec=12)."""
-    today = datetime.now(ZoneInfo(TIMEZONE)).date()
-    year = today.year + (month < today.month)
-    series = f"USD{MONTH_CODE_BY_IDX[month - 1]}{year % 100:02d}"
+def quarterly_tfex_contracts(now: datetime) -> list[tuple[str, date]]:
+    """Return the two nearest unexpired quarterly USD/THB futures."""
+    local = now.astimezone(ZoneInfo(TIMEZONE))
+    contracts = []
+    for year in (local.year, local.year + 1):
+        for month in TFEX_QUARTER_MONTHS:
+            if year == local.year and month < local.month:
+                continue
+            # Trading ends at 11:00 on the second-to-last business day.
+            settlement = date(year, month, calendar.monthrange(year, month)[1]) + timedelta(days=1)
+            for _ in range(2):
+                settlement -= timedelta(days=1)
+                while settlement.weekday() >= 5 or settlement in HOLIDAYS:
+                    settlement -= timedelta(days=1)
+            if local < day_start(settlement) + timedelta(hours=11):
+                series = f"USD{MONTH_CODE_BY_IDX[month - 1]}{year % 100:02d}"
+                contracts.append((series, settlement))
+                if len(contracts) == 2:
+                    return contracts
+    raise RuntimeError("Could not select two quarterly TFEX USD futures contracts")
+
+
+def compute_cip_fair_for_contract(
+    d: dict, market: dict | None, series: str, settlement: date, today: date,
+) -> dict | None:
+    """Use the same dated contract for the published fair value and local CIP."""
     published_fair = ((market or {}).get("cip_fair_by_series") or {}).get(series)
     if published_fair is not None:
         return {"fair": published_fair, "series": series}
@@ -536,10 +557,7 @@ def compute_cip_fair_fixed(d: dict, market: dict | None, month: int) -> dict | N
     if i_th is None or i_us is None:
         return None
 
-    last_day = calendar.monthrange(year, month)[1]
-    settlement = date(year, month, last_day) - timedelta(days=2)
-
-    days = max((settlement - today).days, 1)
+    days = (settlement - today).days
     t = days / 365.0
     cip_fair = usdthb["last"] * (1 + i_th / 100 * t) / (1 + i_us / 100 * t)
     return {"fair": cip_fair, "series": series}
@@ -725,18 +743,18 @@ def format_trade_signal(reading: dict | None, market: dict | None) -> str:
     return f"📌 ⚪ WAIT · รอยืนยัน\nScore {score_side} · Trend {trend_side}"
 
 
-def format_message(d: dict, market: dict | None) -> str:
-    now = format_th_timestamp()
+def format_message(d: dict, market: dict | None, *, now: datetime | None = None) -> str:
+    now = (now or datetime.now(ZoneInfo(TIMEZONE))).astimezone(ZoneInfo(TIMEZONE))
     score = fetch_thb_score()
 
     lines = [
-        f"📊 Macro · {now}",
+        f"📊 Macro · {format_th_timestamp(now)}",
         format_intraday_macro_score(score),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
     ]
 
-    for symbol, month in (("USDZ26", 12), ("USDH27", 3)):
-        cip = compute_cip_fair_fixed(d, market, month)
+    for symbol, settlement in quarterly_tfex_contracts(now):
+        cip = compute_cip_fair_for_contract(d, market, symbol, settlement, now.date())
         live = fetch_tfex_usd_futures_dated(symbol)
         price = f"{live['price']:.2f}" if live else "N/A"
         fair = f"{cip['fair']:.2f}" if cip else "N/A"
@@ -941,22 +959,22 @@ def job() -> bool | None:
 
 
 def format_usdz26_message(d: dict, market: dict | None) -> str:
-    """USDZ26-focused macro summary (Dec 2026 futures)."""
-    now = format_th_timestamp()
+    """Macro summary focused on the nearest quarterly USD futures contract."""
+    now = datetime.now(ZoneInfo(TIMEZONE))
+    (series, settlement), _ = quarterly_tfex_contracts(now)
     score = fetch_thb_score()
 
     lines = [
-        f"📊 Macro Summary (USDZ26) — {now} (TH)",
+        f"📊 Macro Summary ({series}) — {format_th_timestamp(now)} (TH)",
         format_intraday_macro_score(score),
         _line("USDTHB", d.get("USDTHB"), "💱 USD/THB"),
     ]
 
-    # USDZ26 (Dec 2026) - focus
-    cip_z = compute_cip_fair_fixed(d, market, 12)
-    live_fut_z = fetch_tfex_usd_futures_dated("USDZ26")
+    cip_z = compute_cip_fair_for_contract(d, market, series, settlement, now.date())
+    live_fut_z = fetch_tfex_usd_futures_dated(series)
     if live_fut_z and cip_z:
         arrow = f"{'🟢▲' if live_fut_z['pct'] >= 0 else '🔴▼'} {live_fut_z['pct']:+.2f}%"
-        lines.append(f"USDZ26 จริง: {live_fut_z['price']:.2f} {arrow}")
+        lines.append(f"{series} จริง: {live_fut_z['price']:.2f} {arrow}")
         lines.append(f"Futures ยุติธรรม: {cip_z['fair']:.2f}")
         basis = live_fut_z["price"] - cip_z["fair"]
         verdict = "🔴 RICH" if basis > FUT_BASIS_THRESHOLD else ("🟢 CHEAP" if basis < -FUT_BASIS_THRESHOLD else "⚪ FAIR")
@@ -964,10 +982,10 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
     elif live_fut_z or cip_z:
         price_str = f"{live_fut_z['price']:.2f}" if live_fut_z else "N/A"
         fair_str = f"{cip_z['fair']:.2f}" if cip_z else "N/A"
-        lines.append(f"USDZ26 จริง: {price_str}")
+        lines.append(f"{series} จริง: {price_str}")
         lines.append(f"Futures ยุติธรรม: {fair_str}")
     else:
-        lines.append("USDZ26 จริง: N/A ⚠️")
+        lines.append(f"{series} จริง: N/A ⚠️")
         lines.append("Futures ยุติธรรม: N/A ⚠️")
 
     lines.append(format_trend_line(market))
@@ -995,7 +1013,7 @@ def format_usdz26_message(d: dict, market: dict | None) -> str:
 
 
 def job_usdz26():
-    print(f"\n=== fetching USDZ26 @ {datetime.now(ZoneInfo(TIMEZONE)):%Y-%m-%d %H:%M:%S} ===")
+    print(f"\n=== fetching front quarterly USD futures @ {datetime.now(ZoneInfo(TIMEZONE)):%Y-%m-%d %H:%M:%S} ===")
     data = fetch_all()
     market = fetch_market_data_json()
     send_telegram(format_usdz26_message(data, market))
@@ -1038,7 +1056,7 @@ def save_last_update_offset(offset: int) -> None:
 
 
 def format_usd_futures() -> str:
-    """Format real-time USDZ26 and USDH27 prices + fair values + score."""
+    """Format prices and fair values for the nearest two quarterly contracts."""
     try:
         print("[usd cmd] fetching market data...", file=sys.stdout, flush=True)
         # Fetch data
@@ -1050,39 +1068,23 @@ def format_usd_futures() -> str:
         # Calculate score
         score = fetch_thb_score()
 
+        now = datetime.now(ZoneInfo(TIMEZONE))
         lines = [
-            f"📊 USD Futures — {format_th_timestamp()} (TH)",
+            f"📊 USD Futures — {format_th_timestamp(now)} (TH)",
             _line("USDTHB", data.get("USDTHB"), "💱 USD/THB"),
             *format_thb_score(score),
         ]
 
-        # USDZ26 (Dec 2026) - current contract
-        cip_z = compute_cip_fair_fixed(data, market, 12)
-        live_fut_z = fetch_tfex_usd_futures_dated("USDZ26")
-
-        if live_fut_z and cip_z:
-            arrow = f"{'🟢▲' if live_fut_z['pct'] >= 0 else '🔴▼'}{live_fut_z['pct']:+.2f}%"
-            lines.append(f"USDZ26 (Real/Fair): {live_fut_z['price']:.4f} / {cip_z['fair']:.4f} {arrow}")
-        elif live_fut_z or cip_z:
-            price_str = f"{live_fut_z['price']:.4f}" if live_fut_z else "N/A"
-            fair_str = f"{cip_z['fair']:.4f}" if cip_z else "N/A"
-            lines.append(f"USDZ26 (Real/Fair): {price_str} / {fair_str}")
-        else:
-            lines.append("USDZ26 (Real/Fair): N/A / N/A")
-
-        # USDH27 (Mar 2027) - next contract
-        cip_h = compute_cip_fair_fixed(data, market, 3)
-        live_fut_h = fetch_tfex_usd_futures_dated("USDH27")
-
-        if live_fut_h and cip_h:
-            arrow = f"{'🟢▲' if live_fut_h['pct'] >= 0 else '🔴▼'}{live_fut_h['pct']:+.2f}%"
-            lines.append(f"USDH27 (Real/Fair): {live_fut_h['price']:.4f} / {cip_h['fair']:.4f} {arrow}")
-        elif live_fut_h or cip_h:
-            price_str = f"{live_fut_h['price']:.4f}" if live_fut_h else "N/A"
-            fair_str = f"{cip_h['fair']:.4f}" if cip_h else "N/A"
-            lines.append(f"USDH27 (Real/Fair): {price_str} / {fair_str}")
-        else:
-            lines.append("USDH27 (Real/Fair): N/A / N/A")
+        for series, settlement in quarterly_tfex_contracts(now):
+            cip = compute_cip_fair_for_contract(data, market, series, settlement, now.date())
+            live = fetch_tfex_usd_futures_dated(series)
+            price = f"{live['price']:.4f}" if live else "N/A"
+            fair = f"{cip['fair']:.4f}" if cip else "N/A"
+            line = f"{series} (Real/Fair): {price} / {fair}"
+            if live and cip:
+                pct = live["pct"]
+                line += f" {'🟢▲' if pct >= 0 else '🔴▼'}{pct:+.2f}%"
+            lines.append(line)
 
         print("[usd cmd] formatted successfully, returning message", file=sys.stdout, flush=True)
         return "\n".join(lines)
@@ -1208,7 +1210,7 @@ def handle_command(chat_id: str, command: str) -> None:
             print(f"[telegram] formatted message, sending reply...", file=sys.stdout, flush=True)
             send_telegram_reply(chat_id, text)
         elif command in ["/start", "/help"]:
-            help_text = "📌 Available commands:\n/u — Check USD/THB, USDZ26 & USDH27 prices, fair values & score\n/usd — Same as /u\n/help — Show this message"
+            help_text = "📌 Available commands:\n/u — Check USD/THB and the nearest two quarterly USD futures prices, fair values & score\n/usd — Same as /u\n/help — Show this message"
             send_telegram_reply(chat_id, help_text)
         else:
             print(f"[telegram] unknown command: {command} from {chat_id}", file=sys.stdout, flush=True)
@@ -1319,7 +1321,7 @@ def main():
         for stock_time in ("09:00", "14:00"):
             schedule.every().day.at(stock_time, TIMEZONE).do(job_stocks)
     print("Command receiver only" if args.poll_only else f"scheduled daily at {', '.join(SEND_TIMES)} ({TIMEZONE})")
-    print(f"  — USD macro summary (USDZ26 + USDH27)")
+    print("  — USD macro summary (front and next quarterly futures)")
     print("  — Thai Stock Updates: material disclosures, daily 09:00 / 14:00 TH")
     print(f"  — polling for /u and /usd commands")
     print(f"  — Ctrl+C to stop")

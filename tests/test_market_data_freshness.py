@@ -54,7 +54,7 @@ class MarketDataFreshnessTests(TestCase):
     @patch.object(main.requests, "get")
     def test_stale_snapshots_recover_cip_and_trend_from_fresh_dashboard(self, get):
         today = self.now.astimezone(main.ZoneInfo(main.TIMEZONE)).date()
-        march = f"USDH{(today.year + (today.month > 3)) % 100:02d}"
+        (series, settlement), _ = main.quarterly_tfex_contracts(self.now)
         get.side_effect = [
             self.response(self.payload(timedelta(hours=7))),
             self.response(self.payload(timedelta(days=30))),
@@ -62,13 +62,14 @@ class MarketDataFreshnessTests(TestCase):
                 "fetched_at": self.now.isoformat(),
                 "freshness": {"slow_snapshot_hours": 7.4},
                 "trend": {"ema20": 33.87, "ema50": 33.69},
-                "comparison": [{"label": march, "fair": 33.6366}, {"label": "USDZ99", "fair": -1}],
+                "comparison": [{"label": series, "fair": 33.6366}, {"label": "USDZ99", "fair": -1}],
             }}),
         ]
 
         market = main.fetch_market_data_json()
-        self.assertEqual(market["cip_fair_by_series"], {march: 33.6366})
-        self.assertEqual(main.compute_cip_fair_fixed({}, market, 3), {"series": march, "fair": 33.6366})
+        self.assertEqual(market["cip_fair_by_series"], {series: 33.6366})
+        self.assertEqual(main.compute_cip_fair_for_contract({}, market, series, settlement, today),
+                         {"series": series, "fair": 33.6366})
         self.assertIn("Uptrend", main.format_trend_line(market))
         reading = {"score": -63.54, "bias": "weak", "confirmation": "aligned"}
         self.assertIn("🟢 LONG", main.format_trade_signal(reading, market))

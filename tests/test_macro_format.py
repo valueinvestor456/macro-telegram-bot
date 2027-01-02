@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -26,20 +26,19 @@ class MacroFormatTests(TestCase):
             "pct": -0.03,
         }
         with (
-            patch.object(main, "format_th_timestamp", return_value="07/10/2026 21:49"),
             patch.object(main, "fetch_thb_score", return_value={
                 "score": -63.542, "bias": "weak", "confirmation": "aligned",
             }) as fetch_score,
             patch.object(
                 main,
-                "compute_cip_fair_fixed",
+                "compute_cip_fair_for_contract",
                 side_effect=[{"fair": 33.4910}, {"fair": 33.2684}],
             ),
             patch.object(main, "fetch_tfex_usd_futures_dated", return_value=futures),
             patch.object(main, "fetch_calendar", return_value=[]),
         ):
             spot = {"USDTHB": {"last": 33.923, "dp": 3, "unit": "", "pct": -0.03}}
-            message = main.format_message(spot, market)
+            message = main.format_message(spot, market, now=datetime(2026, 10, 7, 14, 49, tzinfo=timezone.utc))
             fetch_score.assert_called_once()
 
         self.assertIn("📄 USDZ26\nจริง 33.41\nยุติธรรม 33.49", message)
@@ -78,13 +77,40 @@ class MacroFormatTests(TestCase):
             with (
                 self.subTest(fair=fair),
                 patch.object(main, "fetch_thb_score", return_value=None),
-                patch.object(main, "compute_cip_fair_fixed", side_effect=[None, fair]),
+                patch.object(main, "compute_cip_fair_for_contract", side_effect=[None, fair]),
                 patch.object(main, "fetch_tfex_usd_futures_dated", return_value={"price": 33.09, "pct": 0.15}),
                 patch.object(main, "fetch_calendar", return_value=[]),
             ):
-                message = main.format_message({}, None)
+                now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+                message = main.format_message({}, None, now=now)
                 self.assertIn(f"📄 USDH27\nจริง 33.09\n{expected}", message)
                 self.assertNotIn("(+0.15%)", message)
+
+    def test_quarterly_rollover_on_last_trading_day_in_bangkok(self):
+        cutoff = datetime(2026, 12, 29, 4, tzinfo=timezone.utc)
+        before = main.quarterly_tfex_contracts(cutoff - timedelta(minutes=1))
+        after = main.quarterly_tfex_contracts(cutoff)
+        self.assertEqual(before, [("USDZ26", date(2026, 12, 29)), ("USDH27", date(2027, 3, 30))])
+        self.assertEqual(after, [("USDH27", date(2027, 3, 30)), ("USDM27", date(2027, 6, 29))])
+        march = datetime(2027, 3, 30, 4, tzinfo=timezone.utc)
+        self.assertEqual([series for series, _ in main.quarterly_tfex_contracts(march)], ["USDM27", "USDU27"])
+
+    def test_overnight_summary_uses_matching_quotes_and_fair_values_after_rollover(self):
+        now = datetime(2026, 12, 30, 20, tzinfo=timezone.utc)
+        market = {"cip_fair_by_series": {"USDZ26": 33.99, "USDH27": 33.73, "USDM27": 33.52}}
+        quotes = {"USDH27": {"price": 33.72}, "USDM27": {"price": 33.48}}
+        with (
+            patch.object(main, "fetch_thb_score", return_value=None),
+            patch.object(main, "fetch_tfex_usd_futures_dated", side_effect=quotes.__getitem__) as fetch_quote,
+            patch.object(main, "fetch_calendar", return_value=[]),
+        ):
+            message = main.format_message({}, market, now=now)
+
+        self.assertEqual([call.args[0] for call in fetch_quote.call_args_list], ["USDH27", "USDM27"])
+        self.assertIn("31/12/2026 03:00", message)
+        self.assertIn("📄 USDH27\nจริง 33.72\nยุติธรรม 33.73", message)
+        self.assertIn("📄 USDM27\nจริง 33.48\nยุติธรรม 33.52", message)
+        self.assertNotIn("USDZ26", message)
 
     def test_supplement_uses_five_factors_and_checks_feed_age(self):
         import math

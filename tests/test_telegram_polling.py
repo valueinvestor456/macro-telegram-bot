@@ -81,7 +81,7 @@ class TelegramPollingTests(unittest.TestCase):
             ),
             patch.object(main, "fetch_market_data_json", return_value=None),
             patch.object(main, "fetch_thb_score", return_value=None),
-            patch.object(main, "compute_cip_fair_fixed", return_value=None),
+            patch.object(main, "compute_cip_fair_for_contract", return_value=None),
             patch.object(main, "fetch_tfex_usd_futures_dated", return_value=None),
         ):
             reply = main.format_usd_futures()
