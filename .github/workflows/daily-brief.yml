@@ -39,8 +39,9 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Build and send morning brief
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.MORNING_BRIEF_BOT_TOKEN || secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ (secrets.MORNING_BRIEF_BOT_TOKEN && secrets.MORNING_BRIEF_CHAT_ID) || secrets.TELEGRAM_CHAT_ID }}
+          BRIEF_DEDICATED_BOT: ${{ secrets.MORNING_BRIEF_BOT_TOKEN != '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           DAILY_BRIEF_MANAGED: 'true'

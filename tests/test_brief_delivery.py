@@ -62,6 +62,25 @@ class BriefDeliveryTests(unittest.TestCase):
         self.assertFalse(delivery.eligible(self.now - timedelta(seconds=1), "schedule"))
         self.assertFalse(delivery.eligible(self.now.replace(hour=10, minute=0), "schedule"))
 
+    def test_dedicated_brief_requires_matching_bot_and_reachable_chat(self):
+        with (
+            patch.dict("os.environ", {"BRIEF_DEDICATED_BOT": "true", "TELEGRAM_BOT_TOKEN": "test",
+                                      "TELEGRAM_CHAT_ID": "123"}, clear=True),
+            patch.object(daily_brief.requests, "get") as identity,
+            patch.object(daily_brief.requests, "post") as chat,
+        ):
+            identity.return_value.json.return_value = {"ok": True, "result": {"username": "other_bot"}}
+            with self.assertRaises(RuntimeError):
+                daily_brief.verify_brief_destination()
+            chat.assert_not_called()
+            identity.return_value.json.return_value["result"]["username"] = "MorningBrief_Ck_bot"
+            chat.return_value.json.return_value = {"ok": False}
+            with self.assertRaises(RuntimeError):
+                daily_brief.verify_brief_destination()
+            chat.return_value.json.return_value = {"ok": True}
+            daily_brief.verify_brief_destination()
+            chat.assert_called_with("https://api.telegram.org/bottest/getChat", json={"chat_id": "123"}, timeout=10)
+
     def test_managed_workflow_generates_and_sends_only_before_acknowledgement(self):
         store = MemoryStore()
         with (

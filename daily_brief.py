@@ -919,6 +919,27 @@ def website_digest(items: list[dict], now: datetime, events: list[dict]) -> dict
     }
 
 
+def verify_brief_destination():
+    if os.environ.get("BRIEF_DEDICATED_BOT") != "true":
+        print("[brief] Using shared Telegram destination")
+        return
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat:
+        raise RuntimeError("Missing Morning Brief token or chat ID")
+    base = f"https://api.telegram.org/bot{token}"
+    try:
+        identity = requests.get(f"{base}/getMe", timeout=10).json()
+        if not identity.get("ok") or identity["result"]["username"].lower() != "morningbrief_ck_bot":
+            raise RuntimeError("Check MORNING_BRIEF_BOT_TOKEN for @MorningBrief_Ck_bot")
+        destination = requests.post(f"{base}/getChat", json={"chat_id": chat}, timeout=10).json()
+        if not destination.get("ok"):
+            raise RuntimeError("Check the Morning Brief chat ID and start @MorningBrief_Ck_bot")
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        raise RuntimeError("Could not verify Morning Brief destination") from None
+    print("[brief] Verified @MorningBrief_Ck_bot and Telegram chat")
+
+
 def send(text: str) -> dict:
     from macro_scheduler import deliver
 
@@ -976,6 +997,7 @@ def main() -> int:
             elif not pending(state, now):
                 print("[brief] no pending Telegram delivery for this date")
                 return 0
+            verify_brief_destination()
         text, analysis, publishable = prepare_brief(now)
         impact_counts = {direction: sum((item.get("thb_impact") or {}).get("direction") == direction
                                        for item in analysis["news"]) for direction in THB_IMPACTS}
